@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0
+
+- New: a read-only Trips page. Trips are listed in config.js (id, name, spreadsheetId, startDate, endDate). Each trip page shows the trip total (from the "Grand total" row on the Summary tab) and item count, a row per category with a share bar, largest first (categories at $0 are behind a toggle), and the expense list as cards on a phone and a table on wide screens. You can sort by date, amount or merchant, filter by category and date range, and see the filtered total.
+- The first time you open a trip, choose its sheet once with the Google file chooser (Runway still uses the narrow drive.file permission; nothing about sign-in changed). Runway only reads the sheet, with one request for Summary!A2:C and Expenses!A2:H, and never writes to it. The Open sheet link is hidden in View only mode.
+- Handles an empty sheet, a missing or expired sign-in, no access, being offline, notes that start with Pending, blank rows, refunds (negative amounts), US dollar formatting and local dates.
+- Chronology now shows an entry on each trip's start date.
+- Privacy policy updated to mention the read-only trip sheets.
+
 ## 0.35.3
 
 - Layout: the search box and Ask Claude bar is back below the navigation bar. It still stays pinned to the top of the screen once you scroll past the navigation.
