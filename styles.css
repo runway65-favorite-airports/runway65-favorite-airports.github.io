@@ -238,3 +238,23 @@ details.builder[open]>summary::after{top:12px;transform:rotate(-135deg)}
 
 /* v0.35.2: pin the search bar while scrolling */
 .searchbar{position:sticky;top:0;z-index:20}
+
+/* v0.36.0: Trips (read-only trip expenses) */
+.trip-total{font-family:var(--display);font-size:clamp(34px,6vw,52px);letter-spacing:-0.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.trip-cat{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.trip-cat .name{font-weight:600}
+.trip-cat .amt,.trip-card .amt{font-weight:600;font-variant-numeric:tabular-nums}
+.sbar{grid-column:1/-1;height:8px;border-radius:4px;background:var(--grey-chip);overflow:hidden}
+.sbar>i{display:block;height:100%;background:var(--teal)}
+.trip-cards{display:grid;gap:12px;list-style:none;margin:0;padding:0}
+.trip-card{border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:6px;background:var(--card)}
+.trip-card .row1{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.amt.refund{color:var(--teal)}
+.trip-table-wrap{display:none;overflow-x:auto}
+.trip-table{width:100%;border-collapse:collapse}
+.trip-table th,.trip-table td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-2);vertical-align:top}
+.trip-table th.num,.trip-table td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (min-width:760px){.trip-cards{display:none}.trip-table-wrap{display:block}}
+.trip-filters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+.trip-filters label{display:grid;gap:4px;font-size:14px;color:var(--ink-2)}
+.trip-filters input,.trip-filters select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px}

@@ -1,6 +1,6 @@
 # Runway
 
-Version 0.35.3. Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal and Documents from two Google Sheets. People with edit access can check off tasks and add tasks, decisions and journal entries. People with edit access can also change a home's status and pick the reasons for a rejection.
+Version 0.36.0. Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal and Documents from two Google Sheets, plus a read-only Trips page for trip expenses. People with edit access can check off tasks and add tasks, decisions and journal entries. People with edit access can also change a home's status and pick the reasons for a rejection.
 
 ## Before you upload
 
@@ -105,3 +105,9 @@ In Google Auth Platform > Branding, set the home page to `https://runway65-favor
 ## Rejecting a city
 
 On the Cities tab, add three optional headers: `Status`, `Reason` and `Rejected on`. Editors can reject or restore a city from its card on the Cities page (a reason is required). A city whose Status is `Rejected` moves into a collapsed Rejected cities section, drops out of Compare cities, and its homes are hidden from Housing and Compare homes until you choose "Show homes in rejected cities". No rows are deleted.
+
+## Trips (read-only trip expenses)
+
+Trips are listed in `config.js` under `TRIPS`: `id`, `name`, `spreadsheetId`, `startDate` and `endDate` (YYYY-MM-DD). To add a trip, add one entry and upload the new `config.js`.
+Each trip's sheet needs a `Summary` tab (columns Category, Total, Items, with a row labelled `Grand total`) and an `Expenses` tab (Date, Merchant, Category, Amount, Payment method, Paid by, Source, Notes). Both start at row 2 under a header row. Runway only reads them and never writes.
+The first time you open a trip, choose its sheet once with the Google file chooser. Runway keeps the narrow `drive.file` permission, so it can open only files you choose.
