@@ -1,4 +1,4 @@
-/* Runway v0.36.0.
+/* Runway v0.37.0.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.36.0';
+  var APP_VERSION = '0.37.0';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -1986,20 +1986,26 @@
   function viewTours() {
     var d = state.data, today = startOfToday(), homes = {};
     d.homes.forEach(function (x) { homes[x.id] = x; });
-    var head = h('div', null, h('h1', null, 'Tours'), h('p', { class: 'lede' }, 'Your planned house visits, day by day. Times are Central time. Change a plan from the home\'s card or in the Tour Plans tab of the sheet.'));
+    var head = h('div', null, h('h1', null, 'Tours'), h('p', { class: 'lede' }, 'Your planned house visits, day by day. Choose Completed to see tours you have already logged. Times are Central time. Change a plan from the home\'s card or in the Tour Plans tab of the sheet.'));
     var all = d.plans.list.filter(function (p) { return p.status === 'Planned' && p.date && homes[p.id]; }).sort(function (a, b) {
       var ca = parseClock(a.time), cb = parseClock(b.time);
       return a.date - b.date || (ca ? ca.h * 60 + ca.m : 9999) - (cb ? cb.h * 60 + cb.m : 9999);
     });
-    if (!all.length) return h('div', { class: 'stack' }, head, h('section', { class: 'card stack' }, h('h2', null, 'No tours planned yet'),
+    var doneAll = d.plans.list.filter(function (p) { return p.status === 'Done' && p.date && homes[p.id]; }).sort(function (a, b) {
+      var ca = parseClock(a.time), cb = parseClock(b.time);
+      return b.date - a.date || (cb ? cb.h * 60 + cb.m : 0) - (ca ? ca.h * 60 + ca.m : 0);
+    });
+    if (!all.length && !doneAll.length) return h('div', { class: 'stack' }, head, h('section', { class: 'card stack' }, h('h2', null, 'No tours planned yet'),
       h('p', { class: 'muted' }, 'Open a home on the Housing page and use Plan a tour, or add rows to the Tour Plans tab of the sheet.')));
     function skey(p) { var r = String(p.rawStatus || '').toLowerCase(); return r === 'confirmed' ? 'Confirmed' : r === 'requested' ? 'Requested' : 'Planned'; }
     var sf = state.tourStatus || 'All';
+    if (sf === 'Completed' && !doneAll.length) sf = 'All';
+    var showDone = sf === 'Completed';
     function pass(p) { return sf === 'All' || skey(p) === sf; }
     var upcomingAll = all.filter(function (p) { return p.date >= today; });
-    var late = all.filter(function (p) { return p.date < today && pass(p); }), upcoming = upcomingAll.filter(pass);
+    var late = showDone ? [] : all.filter(function (p) { return p.date < today && pass(p); }), upcoming = showDone ? [] : upcomingAll.filter(pass);
     var days = [], byDay = {};
-    upcoming.forEach(function (p) { var k = p.dateText; if (!byDay[k]) { byDay[k] = { date: p.date, items: [] }; days.push(byDay[k]); } byDay[k].items.push(p); });
+    (showDone ? doneAll : upcoming).forEach(function (p) { var k = p.dateText; if (!byDay[k]) { byDay[k] = { date: p.date, items: [] }; days.push(byDay[k]); } byDay[k].items.push(p); });
     function statusTag(p) {
       var r = String(p.rawStatus || '').toLowerCase();
       return h('span', { class: 'tag' + (r === 'confirmed' ? ' active' : r === 'requested' ? ' warn' : '') }, r === 'confirmed' ? 'Confirmed' : r === 'requested' ? 'Requested' : 'Planned');
@@ -2011,11 +2017,11 @@
       actions.push(h('button', { class: 'btn ghost small', type: 'button', onclick: function () { openHome(x.id); } }, 'Open home'));
       if (where) actions.push(rawLink('btn ghost small', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where), 'Directions', where));
       if (/^\+?[0-9]{7,15}$/.test(digits)) actions.push(rawLink('btn ghost small', 'tel:' + digits, 'Call' + (x.contact ? ' ' + x.contact.split(/\s+/)[0] : '')));
-      if (link) actions.push(rawLink('btn ghost small', link, 'Add to Google Calendar'));
-      if (canEditHome() && (d.tourHead || []).length) actions.push(rawLink('btn small', '#/tour/' + x.id, 'Log a tour'));
+      if (!showDone && link) actions.push(rawLink('btn ghost small', link, 'Add to Google Calendar'));
+      if (!showDone && canEditHome() && (d.tourHead || []).length) actions.push(rawLink('btn small', '#/tour/' + x.id, 'Log a tour'));
       var hay = [homeName(x), x.builder, x.model, x.community, x.city, x.contact, x.address, x.salesAddr, p.note, p.time, skey(p)].filter(Boolean).join(' ').toLowerCase();
       return h('li', { class: 'result tour-item', 'data-q': hay },
-        h('div', { class: 'chips', style: 'gap:8px;align-items:center' }, h('strong', null, p.time ? clockText(p.time) : 'Time not set'), h('span', null, homeName(x)), statusTag(p), tagFor(x.status), rejectedCity(x) ? h('span', { class: 'tag warn' }, 'City rejected') : null),
+        h('div', { class: 'chips', style: 'gap:8px;align-items:center' }, h('strong', null, p.time ? clockText(p.time) : 'Time not set'), h('span', null, homeName(x)), showDone ? h('span', { class: 'tag active' }, 'Completed') : statusTag(p), tagFor(x.status), rejectedCity(x) ? h('span', { class: 'tag warn' }, 'City rejected') : null),
         h('div', { class: 'muted small' }, [x.community, x.city].filter(Boolean).join(', ')),
         p.note ? h('div', { class: 'small' }, p.note) : null,
         h('div', { class: 'chips linkrow' }, actions));
@@ -2023,7 +2029,7 @@
     var dayCards = days.map(function (dd) {
       var cities = []; dd.items.forEach(function (p) { var c = homes[p.id].city; if (c && cities.indexOf(c) < 0) cities.push(c); });
       var label = dd.date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-      return h('section', { class: 'card stack tour-day' }, h('h2', null, label), h('p', { class: 'muted small' }, dd.items.length + (dd.items.length === 1 ? ' tour' : ' tours') + (cities.length ? ' | ' + cities.join(', ') : '')),
+      return h('section', { class: 'card stack tour-day' }, h('h2', null, label), h('p', { class: 'muted small' }, dd.items.length + (dd.items.length === 1 ? (showDone ? ' tour completed' : ' tour') : (showDone ? ' tours completed' : ' tours')) + (cities.length ? ' | ' + cities.join(', ') : '')),
         h('ul', { class: 'results' }, dd.items.map(item)));
     });
     var actionsTop = h('div', { class: 'chips' },
@@ -2036,7 +2042,7 @@
     var clash = all.filter(function (p) { return rejectedCity(homes[p.id]); });
     var clashCard = clash.length ? h('section', { class: 'card stack' }, h('h2', null, 'Tours in a rejected city'),
       h('p', { class: 'small' }, clash.length + (clash.length === 1 ? ' planned tour is' : ' planned tours are') + ' in a city you rejected. Delete ' + (clash.length === 1 ? 'it' : 'them') + ' from the Tour Plans tab, or restore the city on the Cities page.')) : null;
-    var counts = { All: all.length, Confirmed: 0, Requested: 0, Planned: 0 };
+    var counts = { All: all.length, Confirmed: 0, Requested: 0, Planned: 0, Completed: doneAll.length };
     all.forEach(function (p) { counts[skey(p)] += 1; });
     var input = h('input', { type: 'search', id: 'tour-search', maxlength: '80', placeholder: 'Search by builder, model, community, city or contact', 'aria-label': 'Search tours', autocomplete: 'off', value: state.tourQuery || '' });
     var clearBtn = h('button', { class: 'btn ghost small', type: 'button' }, 'Clear');
@@ -2044,11 +2050,11 @@
     var noMatch = h('p', { class: 'muted', role: 'status', style: 'display:none' }, 'No tours match. ');
     var noLink = h('button', { class: 'btn ghost small', type: 'button' }, 'Clear search and filters');
     noMatch.append(noLink);
-    var statusChips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by status' }, ['All', 'Confirmed', 'Requested', 'Planned'].map(function (n) {
+    var statusChips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by status' }, ['All', 'Confirmed', 'Requested', 'Planned', 'Completed'].map(function (n) {
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': String(sf === n), onclick: function () { state.tourStatus = n; render(); } }, n + ' (' + counts[n] + ')');
     }));
     var filterCard = h('section', { class: 'card stack' }, h('label', { for: 'tour-search', class: 'small' }, 'Search tours'), h('div', { class: 'chips', style: 'gap:8px;align-items:center' }, input, clearBtn), statusChips, tally);
-    var root = h('div', { class: 'stack' }, head, clashCard, filterCard, upcoming.length ? actionsTop : null, lateCard, dayCards, noMatch);
+    var root = h('div', { class: 'stack' }, head, clashCard, filterCard, !showDone && upcoming.length ? actionsTop : null, lateCard, dayCards, noMatch);
     function applyQ() {
       var terms = String(state.tourQuery || '').toLowerCase().split(/\s+/).filter(Boolean), shown = 0, total = 0;
       Array.prototype.forEach.call(root.querySelectorAll('.tour-item'), function (li) {
@@ -2060,7 +2066,8 @@
         card.style.display = any ? '' : 'none';
       });
       var filtering = terms.length || sf !== 'All';
-      tally.textContent = filtering ? 'Showing ' + shown + ' of ' + all.length + (all.length === 1 ? ' tour' : ' tours') + '.' : '';
+      var pool = showDone ? doneAll.length : all.length;
+      tally.textContent = filtering ? 'Showing ' + shown + ' of ' + pool + (pool === 1 ? ' tour' : ' tours') + '.' : '';
       noMatch.style.display = filtering && !shown ? '' : 'none';
       clearBtn.style.display = state.tourQuery ? '' : 'none';
     }
