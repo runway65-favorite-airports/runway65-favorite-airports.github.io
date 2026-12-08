@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.1
+
+- Fixed: a requirement checked by hand before a tour no longer hides a different answer logged on the tour. If the check has a Checked on date, the newer of the check and the visit date wins. If it has no date, the requirement shows Conflict, with a note of what each says, until you tap Yes or No. Conflicts count as unknown in the totals.
+- Fixed: Requirement met and not met tags in Tour notes now appear only on the newest visit, not on older ones.
+- Tour notes no longer repeat Home Identification, Community, Address and Which home under Other.
+
 ## 0.38.0
 
 - New: a Tour notes section on each home's card (Housing page), under the facts and above Requirements. It shows every answer logged for the home from the Home Tour Notes tab, grouped by room (Outside and lot, Kitchen, Primary suite, Primary bath, and so on), newest visit first, with the visit date and decision. Blank answers are hidden. Answers that feed a requirement also show Requirement met or Requirement not met.
