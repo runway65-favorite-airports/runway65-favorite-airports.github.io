@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0
+
+- New: a Completed filter on the Tours page, next to All, Confirmed, Requested and Planned. It lists tours you have already logged (Status Done in the Tour Plans tab), newest day first, with the time, notes, Open home and Directions. The other filters still show only upcoming and not-yet-logged tours. Search works inside Completed too.
+
 ## 0.36.0
 
 - New: a read-only Trips page. Trips are listed in config.js (id, name, spreadsheetId, startDate, endDate). Each trip page shows the trip total (from the "Grand total" row on the Summary tab) and item count, a row per category with a share bar, largest first (categories at $0 are behind a toggle), and the expense list as cards on a phone and a table on wide screens. You can sort by date, amount or merchant, filter by category and date range, and see the filtered total.
