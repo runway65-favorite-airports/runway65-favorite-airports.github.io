@@ -1,4 +1,4 @@
-/* Runway v0.37.0.
+/* Runway v0.38.0.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.37.0';
+  var APP_VERSION = '0.38.0';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -25,7 +25,7 @@
     token: null, expires: 0, user: null, sheet: loadStore(HOME_KEY), plan: loadStore(PLAN_KEY),
     role: null, planRole: null, data: null, planData: null, planError: null,
     loadedAt: null, busy: false, error: null, saving: false, notice: null, drafts: loadDrafts(), openForms: {}, tourRoom: {}, routeArg: '',
-    route: 'overview', openHomes: {}, openReq: {}, compareIds: null, compareDiff: false, filter: 'All', fBuilder: 'All', fCity: 'All', fTour: 'All', tourQuery: '', tourStatus: 'All', query: '', compareCities: [], showRejectedCities: false, sortHomes: 'az', beforeSearch: '', lastRoute: '', scrollTo: '', scrollBuilder: '', openBuilders: {}, fVet: 'All', compareBuilders: [], taskStream: 'All', showDone: false, needSignIn: true,
+    route: 'overview', openHomes: {}, openReq: {}, openTourNotes: {}, compareIds: null, compareDiff: false, filter: 'All', fBuilder: 'All', fCity: 'All', fTour: 'All', tourQuery: '', tourStatus: 'All', query: '', compareCities: [], showRejectedCities: false, sortHomes: 'az', beforeSearch: '', lastRoute: '', scrollTo: '', scrollBuilder: '', openBuilders: {}, fVet: 'All', compareBuilders: [], taskStream: 'All', showDone: false, needSignIn: true,
     trips: {}, tripF: { cat: 'All', from: '', to: '', sort: 'date-desc', showEmpty: false }
   };
 
@@ -452,6 +452,12 @@
     });
     return best;
   }
+  function visitsNewestFirst(rows) {
+    return rows.slice().sort(function (a, b) {
+      var da = parseDate(a['Visit Date']), db = parseDate(b['Visit Date']);
+      return ((db ? db.getTime() : 0) - (da ? da.getTime() : 0)) || (b._row - a._row);
+    });
+  }
   function buildHomes(t) {
     var tours = groupBy(t.tours, 'Home ID');
     var contacts = groupBy(t.contacts, 'Home ID');
@@ -462,7 +468,7 @@
         status: canonStatus(r['Status']), price: num(r['List Price']), upgrade: num(r['Upgrade Price']), sqft: num(r['Sq Ft']),
         visit: r['Visit Date'] || '', reason: r['Rejected Reason'] || '', url: r['Listing URL'] || '', redfin: r['Redfin URL'] || '', salesAddr: r['Sales Center Address'] || '', email: r['Contact Email'] || '', address: r['Address'] || '',
         notes: r['Notes'] || '', contact: r['Contact'] || '', phone: r['Tel. #'] || '',
-        tour: latestTour(tours[id] || []), contacts: contacts[id] || []
+        tour: latestTour(tours[id] || []), visits: visitsNewestFirst(tours[id] || []), contacts: contacts[id] || []
       };
     });
   }
@@ -1466,7 +1472,7 @@
   }
   // Closes every open home card and the sections inside them.
   function collapseAllHomes() {
-    state.openHomes = {}; state.openReq = {};
+    state.openHomes = {}; state.openReq = {}; state.openTourNotes = {};
     Object.keys(state.openForms).forEach(function (k) { if (/^(contact|plan)-/.test(k)) delete state.openForms[k]; });
     render();
     try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
@@ -1479,6 +1485,56 @@
       if (r === 'Yes') yes++; else if (r === 'No') { no++; if (/must/i.test(q.priority)) mustFail = true; } else unk++;
     });
     return { yes: yes, no: no, unk: unk, total: P.requirements.length, mustFail: mustFail };
+  }
+  // Every answer logged on a tour, grouped by room. Shows only fields that have a value.
+  function reqForHeader(header) {
+    var P = state.planData; if (!P || !P.requirements) return null;
+    var hk = normKey(header), found = null;
+    P.requirements.forEach(function (q) {
+      if (found || !q.tourField) return;
+      var fk = normKey(q.tourField);
+      if (fk === hk || (fk.length >= 6 && hk.indexOf(fk) === 0) || (hk.length >= 6 && fk.indexOf(hk) === 0)) found = q;
+    });
+    return found;
+  }
+  var TOUR_META = ['homeid', 'timestamp', 'visitdate', 'loggedby', 'decision', 'emailaddress'];
+  function tourVisitBody(x, row) {
+    var used = {}, blocks = [];
+    var known = [];
+    TOUR_ROOMS.forEach(function (room) { room.fields.forEach(function (f) { known.push(f); }); });
+    function line(header, label) {
+      var v = String(row[header] == null ? '' : row[header]).trim(); if (!v) return null;
+      var q = reqForHeader(header), tag = null;
+      if (q) {
+        var st = reqStatus(x, q);
+        if (st.result === 'Yes' || st.result === 'No') tag = h('span', { class: 'tag' + (st.result === 'No' ? ' warn' : ' active') }, st.result === 'Yes' ? 'Requirement met' : 'Requirement not met');
+      }
+      return h('li', { class: 'tn-line' }, h('strong', null, label + ': '), h('span', null, v), tag ? ' ' : null, tag);
+    }
+    var head = Object.keys(row).filter(function (k) { return k !== '_row'; });
+    TOUR_ROOMS.forEach(function (room) {
+      var lines = room.fields.map(function (f) {
+        var header = matchHeader(head, f.h); if (!header) return null;
+        used[header] = true; return line(header, f.label);
+      }).filter(Boolean);
+      if (lines.length) blocks.push(h('div', null, h('h4', null, room.title), h('ul', { class: 'list tn' }, lines)));
+    });
+    var other = head.filter(function (k) { return !used[k] && TOUR_META.indexOf(normKey(k)) < 0 && String(row[k] || '').trim(); }).map(function (k) { return line(k, k); }).filter(Boolean);
+    if (other.length) blocks.push(h('div', null, h('h4', null, 'Other'), h('ul', { class: 'list tn' }, other)));
+    return blocks.length ? h('div', { class: 'stack', style: 'margin-top:8px' }, blocks) : h('p', { class: 'muted small' }, 'Nothing else was logged for this visit.');
+  }
+  function tourNotes(x) {
+    var visits = (x.visits || []).filter(function (r) { return r; });
+    if (!visits.length) return null;
+    var n = visits.length;
+    var inner = visits.map(function (row, i) {
+      var when = String(row['Visit Date'] || '').trim() || 'Date not set';
+      var meta = [row['Decision'] ? 'Decision: ' + row['Decision'] : '', row['Logged by'] ? 'Logged by ' + row['Logged by'] : ''].filter(Boolean).join(' | ');
+      return h('div', { class: 'stack' }, h('h3', null, (n > 1 ? 'Visit ' + (n - i) + ': ' : 'Visit: ') + when), meta ? h('div', { class: 'muted small' }, meta) : null, tourVisitBody(x, row));
+    });
+    return h('details', { class: 'reqlist', open: state.openTourNotes[x.id] ? true : null, ontoggle: function (e) { state.openTourNotes[x.id] = e.target.open; } },
+      h('summary', null, 'Tour notes' + (n > 1 ? ' (' + n + ' visits)' : '')),
+      h('div', { class: 'stack', style: 'margin-top:10px' }, inner));
   }
   function reqChecklist(x) {
     var P = state.planData; if (!P || !P.requirements.length) return null;
@@ -1588,6 +1644,7 @@
         }))) : null,
         builderBox(x),
         notesEditor(x),
+        tourNotes(x),
         reqChecklist(x),
         planSection(x),
         tourStart(x),
@@ -2017,6 +2074,7 @@
       actions.push(h('button', { class: 'btn ghost small', type: 'button', onclick: function () { openHome(x.id); } }, 'Open home'));
       if (where) actions.push(rawLink('btn ghost small', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where), 'Directions', where));
       if (/^\+?[0-9]{7,15}$/.test(digits)) actions.push(rawLink('btn ghost small', 'tel:' + digits, 'Call' + (x.contact ? ' ' + x.contact.split(/\s+/)[0] : '')));
+      if (showDone && (x.visits || []).length) actions.push(h('button', { class: 'btn small', type: 'button', onclick: function () { state.openTourNotes[x.id] = true; openHome(x.id); } }, 'View tour notes'));
       if (!showDone && link) actions.push(rawLink('btn ghost small', link, 'Add to Google Calendar'));
       if (!showDone && canEditHome() && (d.tourHead || []).length) actions.push(rawLink('btn small', '#/tour/' + x.id, 'Log a tour'));
       var hay = [homeName(x), x.builder, x.model, x.community, x.city, x.contact, x.address, x.salesAddr, p.note, p.time, skey(p)].filter(Boolean).join(' ').toLowerCase();

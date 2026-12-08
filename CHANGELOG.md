@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0
+
+- New: a Tour notes section on each home's card (Housing page), under the facts and above Requirements. It shows every answer logged for the home from the Home Tour Notes tab, grouped by room (Outside and lot, Kitchen, Primary suite, Primary bath, and so on), newest visit first, with the visit date and decision. Blank answers are hidden. Answers that feed a requirement also show Requirement met or Requirement not met.
+- New: View tour notes button on each tour in the Completed filter of the Tours page. It opens the home's card with Tour notes already open.
+
 ## 0.37.0
 
 - New: a Completed filter on the Tours page, next to All, Confirmed, Requested and Planned. It lists tours you have already logged (Status Done in the Tour Plans tab), newest day first, with the time, notes, Open home and Directions. The other filters still show only upcoming and not-yet-logged tours. Search works inside Completed too.
