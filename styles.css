@@ -258,3 +258,6 @@ details.builder[open]>summary::after{top:12px;transform:rotate(-135deg)}
 .trip-filters{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
 .trip-filters label{display:grid;gap:4px;font-size:14px;color:var(--ink-2)}
 .trip-filters input,.trip-filters select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:44px}
+.tn{display:grid;gap:6px}
+.tn-line{line-height:1.4}
+.reqlist h4{margin:10px 0 4px;font-size:15px}
