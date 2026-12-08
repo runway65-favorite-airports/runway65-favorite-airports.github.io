@@ -1,4 +1,4 @@
-/* Runway v0.38.0.
+/* Runway v0.38.1.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.0';
+  var APP_VERSION = '0.38.1';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -442,7 +442,17 @@
     var ex = c && /^(yes|no)$/i.test(c.result) ? (c.result.toLowerCase() === 'yes' ? 'Yes' : 'No') : '';
     var tv = tourValue(x.tour, q.tourField), tl = tv.trim().toLowerCase(), derived = '';
     if (tl === 'yes' || tl === 'no') derived = ((tl === 'yes') !== (q.meetsWhen === 'No')) ? 'Yes' : 'No';
-    return { result: ex || derived || 'Unknown', source: ex ? 'checked' : derived ? 'tour' : 'none', hint: derived ? '' : tv, note: c ? c.note : '', existing: c || null };
+    var base = { hint: derived ? '' : tv, note: c ? c.note : '', existing: c || null };
+    if (ex && derived && ex !== derived) {
+      // A hand check and a tour answer disagree: the newer one wins. With no date to compare, show the conflict.
+      var vd = x.tour ? parseDate(x.tour['Visit Date']) : null, on = c ? parseDate(c.on) : null;
+      if (vd && on) {
+        if (on >= vd) return { result: ex, source: 'checked', hint: base.hint, note: base.note, existing: c };
+        return { result: derived, source: 'tour', hint: '', note: base.note, existing: c, replaced: ex };
+      }
+      return { result: 'Conflict', source: 'conflict', hint: '', note: base.note, existing: c, manual: ex, tourResult: derived };
+    }
+    return { result: ex || derived || 'Unknown', source: ex ? 'checked' : derived ? 'tour' : 'none', hint: base.hint, note: base.note, existing: c || null };
   }
   function latestTour(rows) {
     var best = null;
@@ -1497,17 +1507,18 @@
     });
     return found;
   }
-  var TOUR_META = ['homeid', 'timestamp', 'visitdate', 'loggedby', 'decision', 'emailaddress'];
+  var TOUR_META = ['homeid', 'timestamp', 'visitdate', 'loggedby', 'decision', 'emailaddress', 'homeidentification', 'community', 'address', 'whichhome', 'city', 'builder', 'model'];
   function tourVisitBody(x, row) {
     var used = {}, blocks = [];
     var known = [];
     TOUR_ROOMS.forEach(function (room) { room.fields.forEach(function (f) { known.push(f); }); });
     function line(header, label) {
       var v = String(row[header] == null ? '' : row[header]).trim(); if (!v) return null;
-      var q = reqForHeader(header), tag = null;
+      var q = row === x.tour ? reqForHeader(header) : null, tag = null;
       if (q) {
         var st = reqStatus(x, q);
         if (st.result === 'Yes' || st.result === 'No') tag = h('span', { class: 'tag' + (st.result === 'No' ? ' warn' : ' active') }, st.result === 'Yes' ? 'Requirement met' : 'Requirement not met');
+        else if (st.result === 'Conflict') tag = h('span', { class: 'tag warn' }, 'Requirement: check it');
       }
       return h('li', { class: 'tn-line' }, h('strong', null, label + ': '), h('span', null, v), tag ? ' ' : null, tag);
     }
@@ -1549,14 +1560,16 @@
           return h('button', { type: 'button', class: 'seg', 'aria-pressed': String(on), disabled: state.saving ? true : null,
             'aria-label': r + ': ' + q.text, onclick: function () { save(setCheck(x, q, on ? '' : r), on ? 'Cleared' : 'Saved: ' + r); } }, r);
         }) : null;
-        var label = st.result + (st.source === 'tour' ? ' (Tour Notes)' : st.source === 'checked' ? ' (checked)' : '');
+        var label = st.source === 'conflict' ? 'Conflict' : st.result + (st.source === 'tour' ? ' (Tour Notes)' : st.source === 'checked' ? ' (checked)' : '');
         return h('li', { class: 'req' },
           h('div', { class: 'tbody' }, h('div', { class: 'ttitle' }, q.text),
             st.hint ? h('div', { class: 'muted small' }, 'Tour Notes: ' + st.hint) : null,
+            st.source === 'conflict' ? h('div', { class: 'small' }, 'You checked this earlier as ' + (st.manual === 'Yes' ? 'met' : 'not met') + ', but your tour answer says ' + (st.tourResult === 'Yes' ? 'met' : 'not met') + '. Tap Yes or No to settle it.') : null,
+            st.replaced ? h('div', { class: 'muted small' }, 'Updated from your tour. The earlier check said ' + (st.replaced === 'Yes' ? 'met' : 'not met') + '.') : null,
             st.note ? h('div', { class: 'muted small' }, st.note) : null),
           h('div', { class: 'chips', style: 'gap:6px' },
             q.priority ? h('span', { class: 'tag' + (/must/i.test(q.priority) ? ' active' : '') }, q.priority) : null,
-            h('span', { class: 'tag' + (st.result === 'No' ? ' warn' : st.result === 'Yes' ? ' active' : '') }, label), seg));
+            h('span', { class: 'tag' + (st.result === 'No' || st.result === 'Conflict' ? ' warn' : st.result === 'Yes' ? ' active' : '') }, label), seg));
       })));
     });
     var hint = canEditHome() && !state.data.checks.has
@@ -2281,7 +2294,7 @@
         var same = st.every(function (r) { return r.result === st[0].result; });
         if (state.compareDiff && same) return;
         shown++;
-        line(q.text, st.map(function (r) { return h('span', { class: 'tag' + (r.result === 'No' ? ' warn' : r.result === 'Yes' ? ' active' : '') }, r.result === 'Unknown' ? '?' : r.result); }));
+        line(q.text, st.map(function (r) { return h('span', { class: 'tag' + (r.result === 'No' || r.result === 'Conflict' ? ' warn' : r.result === 'Yes' ? ' active' : '') }, r.result === 'Unknown' ? '?' : r.result); }));
       });
       if (!shown) rows.push(h('tr', null, h('td', { colspan: String(picked.length + 1) }, 'The selected homes have the same answer on every requirement.')));
     }
