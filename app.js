@@ -1,4 +1,4 @@
-/* Runway v0.38.1.
+/* Runway v0.38.3.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.1';
+  var APP_VERSION = '0.38.3';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -151,6 +151,13 @@
             reject(new Error(e && e.type === 'popup_closed' ? 'Sign-in was cancelled.' : (e && (e.message || e.type)) || 'Sign-in failed.'));
           }
         });
+        // If Google never answers (a blocked pop-up, or an expired sign-in that cannot refresh quietly), stop waiting.
+        // Otherwise a save would stay "saving" forever with its button disabled.
+        var wait = setTimeout(function () {
+          var err = new Error('Your sign-in expired and Google did not respond. Sign in again, then save.'); err.status = 401; reject(err);
+        }, Number(C.TOKEN_TIMEOUT_MS) || 20000);
+        var done = function (fn) { return function (v) { clearTimeout(wait); fn(v); }; };
+        resolve = done(resolve); reject = done(reject);
         client.requestAccessToken(prompt ? { prompt: prompt } : {});
       });
     });
@@ -468,6 +475,12 @@
       return ((db ? db.getTime() : 0) - (da ? da.getTime() : 0)) || (b._row - a._row);
     });
   }
+  // A Visit Date in the future is a planned visit, not a tour, so it must not count as toured.
+  function visitedOnly(v) {
+    var t = String(v || '').trim(); if (!t) return '';
+    var d = parseDate(t);
+    return d && d.getTime() > startOfToday().getTime() + 86399999 ? '' : t;
+  }
   function buildHomes(t) {
     var tours = groupBy(t.tours, 'Home ID');
     var contacts = groupBy(t.contacts, 'Home ID');
@@ -476,7 +489,7 @@
       return {
         id: id, row: r._row, added: String(r['Timestamp'] || '').trim().split(' ')[0], beds: r['Bedrooms'] || '', baths: r['Baths'] || '', garage: r['Garage'] || '', builder: r['Builder'] || '', model: r['Model'] || '', community: r['Community'] || '', city: r['City'] || '',
         status: canonStatus(r['Status']), price: num(r['List Price']), upgrade: num(r['Upgrade Price']), sqft: num(r['Sq Ft']),
-        visit: r['Visit Date'] || '', reason: r['Rejected Reason'] || '', url: r['Listing URL'] || '', redfin: r['Redfin URL'] || '', salesAddr: r['Sales Center Address'] || '', email: r['Contact Email'] || '', address: r['Address'] || '',
+        visit: visitedOnly(r['Visit Date']), reason: r['Rejected Reason'] || '', url: r['Listing URL'] || '', redfin: r['Redfin URL'] || '', salesAddr: r['Sales Center Address'] || '', email: r['Contact Email'] || '', address: r['Address'] || '',
         notes: r['Notes'] || '', contact: r['Contact'] || '', phone: r['Tel. #'] || '',
         tour: latestTour(tours[id] || []), visits: visitsNewestFirst(tours[id] || []), contacts: contacts[id] || []
       };
@@ -1725,21 +1738,21 @@
       return h('label', { class: 'fld filter' }, h('span', null, label), sel);
     }
     var anyFilter = state.filter !== 'All' || state.fBuilder !== 'All' || state.fCity !== 'All' || state.fTour !== 'All';
-    var tourChips = [['Toured', 'Toured'], ['Not yet toured', 'Not yet toured']].map(function (t) {
+    var tourChips = [['Toured', 'Visited'], ['Not yet toured', 'Not visited yet']].map(function (t) {
       var n = homes.filter(function (x) { return match(x, 'tour') && (t[0] === 'Toured') === toured(x); }).length;
       return h('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.fTour === t[0]), onclick: function () { state.fTour = state.fTour === t[0] ? 'All' : t[0]; render(); } }, t[1] + ' (' + n + ')');
     });
     return h('div', { class: 'stack' },
       h('div', null, h('h1', null, 'Housing'), h('p', { class: 'lede' }, 'Every home in your listing sheet, joined with tour notes and builder contacts by Home ID.')),
       quick, canEditHome() ? addHomeForm() : null,
-      h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by status' }, statuses.map(function (s) {
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by status' }, [h('span', { class: 'muted small' }, 'Status:')].concat(statuses.map(function (s) {
         return h('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.filter === s), onclick: function () { state.filter = s; render(); } },
-          s + ' (' + homes.filter(function (x) { return match(x, 'status') && (s === 'All' || x.status === s); }).length + ')');
-      }).concat([h('button', { class: 'btn ghost small', type: 'button', onclick: collapseAllHomes }, 'Collapse all')])),
+          (s === 'Toured' ? 'Toured, undecided' : s) + ' (' + homes.filter(function (x) { return match(x, 'status') && (s === 'All' || x.status === s); }).length + ')');
+      })).concat([h('button', { class: 'btn ghost small', type: 'button', onclick: collapseAllHomes }, 'Collapse all')])),
       h('div', { class: 'filters' }, pickList('Builder', 'fBuilder', 'All builders', builderList, 'builder'), pickList('City', 'fCity', 'All cities', cityList, 'city'), sortPick,
-        h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by tour' }, tourChips),
+        h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by tour' }, [h('span', { class: 'muted small' }, 'Visits:')].concat(tourChips)),
         anyFilter ? h('button', { class: 'btn ghost small', type: 'button', onclick: function () { state.filter = 'All'; state.fBuilder = 'All'; state.fCity = 'All'; state.fTour = 'All'; render(); } }, 'Clear filters') : null),
-      h('p', { class: 'muted small' }, 'The status filter shows where each home stands now. A home you toured and rejected is counted under Rejected. The tour filter shows which homes have been toured, whatever their status.'),
+      h('p', { class: 'muted small' }, 'Status is where each home stands now. "Toured, undecided" means you have visited and not decided yet. A home you visited and then rejected is under Rejected. Visits shows whether you have been to the home, whatever its status, so it is usually a bigger number.'),
       inRejected.length ? h('div', { class: 'chips', style: 'align-items:center' },
         h('button', { class: 'chip', type: 'button', 'aria-pressed': String(!!state.showRejectedCities), onclick: function () { state.showRejectedCities = !state.showRejectedCities; render(); } },
           (state.showRejectedCities ? 'Showing ' : 'Show ') + inRejected.length + (inRejected.length === 1 ? ' home' : ' homes') + ' in rejected cities'),
