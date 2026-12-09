@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.3
+
+- Clearer Housing filters. The status chip is now "Toured, undecided" (homes you visited and have not decided on), and the second row is labelled Visits with the chips Visited and Not visited yet. The two rows are also labelled Status: and Visits:, so Toured (2) and Visited (8) no longer look like the same thing. The help text under them was rewritten.
+- Fixed: a Visit Date in the future (a planned visit typed into Home Listing) no longer counts as visited, no longer shows a Toured tag, and no longer appears in Chronology or Compare as toured.
+
+## 0.38.2
+
+- Fixed: Save tour (and any other save) could stay disabled forever. If the Google sign-in had expired and Google never answered the quiet refresh (for example a blocked pop-up), Runway waited without end and the button stayed greyed out. Runway now stops waiting after 20 seconds, shows "Your sign-in expired and Google did not respond. Sign in again, then save.", and re-enables the buttons. Your tour answers are kept on the device.
+
 ## 0.38.1
 
 - Fixed: a requirement checked by hand before a tour no longer hides a different answer logged on the tour. If the check has a Checked on date, the newer of the check and the visit date wins. If it has no date, the requirement shows Conflict, with a note of what each says, until you tap Yes or No. Conflicts count as unknown in the totals.
