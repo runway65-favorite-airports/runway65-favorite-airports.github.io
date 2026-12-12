@@ -1,4 +1,4 @@
-/* Runway v0.38.7.
+/* Runway v0.38.8.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.7';
+  var APP_VERSION = '0.38.8';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -454,7 +454,9 @@
       // A hand check and a tour answer disagree: the newer one wins. With no date to compare, show the conflict.
       var vd = x.tour ? parseDate(x.tour['Visit Date']) : null, on = c ? parseDate(c.on) : null;
       if (vd && on) {
-        if (on >= vd) return { result: ex, source: 'checked', hint: base.hint, note: base.note, existing: c };
+        // Same day: there is no way to tell which came last, so flag it rather than guess.
+        if (on.getTime() === vd.getTime()) return { result: 'Conflict', source: 'conflict', hint: '', note: base.note, existing: c, manual: ex, tourResult: derived, sameDay: true };
+        if (on > vd) return { result: ex, source: 'checked', hint: base.hint, note: base.note, existing: c };
         return { result: derived, source: 'tour', hint: '', note: base.note, existing: c, replaced: ex };
       }
       return { result: 'Conflict', source: 'conflict', hint: '', note: base.note, existing: c, manual: ex, tourResult: derived };
@@ -1584,7 +1586,7 @@
         return h('li', { class: 'req' },
           h('div', { class: 'tbody' }, h('div', { class: 'ttitle' }, q.text),
             st.hint ? h('div', { class: 'muted small' }, 'Tour Notes: ' + st.hint) : null,
-            st.source === 'conflict' ? h('div', { class: 'small' }, 'You checked this earlier as ' + (st.manual === 'Yes' ? 'met' : 'not met') + ', but your tour answer says ' + (st.tourResult === 'Yes' ? 'met' : 'not met') + '. Tap Yes or No to settle it.') : null,
+            st.source === 'conflict' ? h('div', { class: 'small' }, st.sameDay ? 'Your hand check (' + (st.manual === 'Yes' ? 'met' : 'not met') + ') and your tour answer (' + (st.tourResult === 'Yes' ? 'met' : 'not met') + ') are dated the same day, so Runway cannot tell which is newer. Tap Yes or No to settle it.' : 'You checked this earlier as ' + (st.manual === 'Yes' ? 'met' : 'not met') + ', but your tour answer says ' + (st.tourResult === 'Yes' ? 'met' : 'not met') + '. Tap Yes or No to settle it.') : null,
             st.replaced ? h('div', { class: 'muted small' }, 'Updated from your tour. The earlier check said ' + (st.replaced === 'Yes' ? 'met' : 'not met') + '.') : null,
             st.note ? h('div', { class: 'muted small' }, st.note) : null),
           h('div', { class: 'chips', style: 'gap:6px' },
