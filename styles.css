@@ -266,3 +266,8 @@ details.builder[open]>summary::after{top:12px;transform:rotate(-135deg)}
 .cmp-scroll{max-height:75vh;overflow:auto}
 .cmp-scroll .cmp thead th{position:sticky;top:0;z-index:3;box-shadow:0 1px 0 var(--line-2)}
 .cmp-scroll .cmp thead th:first-child{left:0;z-index:4}
+
+/* Detail facts: each label sits on the same row as its value, like a table (v0.38.7). */
+.kv:has(.kvp){grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 28px}
+.kvp{display:grid;grid-template-columns:minmax(96px,34%) 1fr;gap:12px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line-2)}
+.kvp dt{font-size:13px;color:var(--ink-2)} .kvp dd{margin:0;font-weight:500;overflow-wrap:anywhere}

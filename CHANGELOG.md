@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.7
+
+- Home details: the facts (Address, List price, Square feet, Enclosed WC, HOA monthly, Decision, Contact, Added, Home ID) are now laid out as label and value on the same row, in a table-like grid with thin dividers. Before, each label sat in its own grid cell, so a value could land on the next line, away from its label.
+
 ## 0.38.6
 
 - Housing cards: the "Added <date>" tag is gone from the card summary, because next to a Rejected tag it read like the date of the rejection. The date is now an "Added" line in the opened card details.
