@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.5
+
+- Builders compare table: the builder names (column headings) and the row labels stay in view while you scroll the table, which now scrolls inside its own frame.
+- A page left open for more than 10 minutes shows a notice when you switch back to it ("This page was loaded at ... Choose Refresh"), because statuses are read from the sheet once per load and can be out of date after you change homes in the sheet.
+
 ## 0.38.4
 
 - Housing: the Builder and City dropdowns now list every builder and city, even when all of its homes are in rejected cities. Those entries read, for example, "Goodall Homes (0, hidden: rejected city)". Choosing one explains that the homes match but are in a rejected city, and points to the Show homes in rejected cities button. Counts and the status chips still cover only the homes you can see.
