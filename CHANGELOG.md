@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.8
+
+- Requirements: when a hand check and a tour answer disagree and both are dated the same day, Runway now shows "Conflict" ("Requirement: check it") and counts it as unknown, instead of quietly letting the hand check win. The message says the two are dated the same day. Tap Yes or No to settle it. A hand check dated after the tour, or a tour after the hand check, still wins as before.
+
 ## 0.38.7
 
 - Home details: the facts (Address, List price, Square feet, Enclosed WC, HOA monthly, Decision, Contact, Added, Home ID) are now laid out as label and value on the same row, in a table-like grid with thin dividers. Before, each label sat in its own grid cell, so a value could land on the next line, away from its label.
