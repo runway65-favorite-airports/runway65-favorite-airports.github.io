@@ -1,4 +1,4 @@
-/* Runway v0.38.3.
+/* Runway v0.38.4.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.3';
+  var APP_VERSION = '0.38.4';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -1685,7 +1685,8 @@
     var seen = {}, builders = {}, cities = {};
     function hid(x) { return !state.showRejectedCities && !!rejectedCity(x); }
     var inRejected = homes.filter(function (x) { return !!rejectedCity(x); });
-    homes.forEach(function (x) { if (hid(x)) return; seen[x.status] = true; if (x.builder) builders[x.builder] = true; if (x.city) cities[x.city] = true; });
+    // Statuses come from visible homes only. Builders and cities list every home, so one whose homes are all in rejected cities still appears.
+    homes.forEach(function (x) { if (!hid(x)) seen[x.status] = true; if (x.builder) builders[x.builder] = true; if (x.city) cities[x.city] = true; });
     var statuses = ['All'].concat(Object.keys(seen).sort(function (a, b) {
       var ia = STATUS_ORDER.indexOf(a), ib = STATUS_ORDER.indexOf(b);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -1731,7 +1732,9 @@
       var sel = h('select', { 'aria-label': label }, [h('option', { value: 'All' }, all + ' (' + homes.filter(function (x) { return match(x, field); }).length + ')')].concat(
         list.map(function (v) {
           var n = homes.filter(function (x) { return match(x, field) && x[field] === v; }).length;
-          return h('option', { value: v, selected: state[key] === v ? true : null }, v + ' (' + n + ')');
+          var all = homes.filter(function (x) { return x[field] === v; });
+          var hiddenAll = all.length && all.every(hid);
+          return h('option', { value: v, selected: state[key] === v ? true : null }, v + ' (' + n + (hiddenAll ? ', hidden: rejected city' : '') + ')');
         })));
       sel.value = state[key];
       sel.addEventListener('change', function () { state[key] = sel.value; render(); });
@@ -1758,7 +1761,12 @@
           (state.showRejectedCities ? 'Showing ' : 'Show ') + inRejected.length + (inRejected.length === 1 ? ' home' : ' homes') + ' in rejected cities'),
         h('span', { class: 'muted small' }, (state.showRejectedCities ? '' : 'Hidden: ') + Object.keys(inRejected.reduce(function (m, x) { m[x.city] = 1; return m; }, {})).join(', '))) : null,
       h('div', { class: 'chips' }, h('a', { class: 'btn small', href: '#/compare' }, 'Compare homes side by side'), h('a', { class: 'btn ghost small', href: '#/builders' }, 'Builders'), h('a', { class: 'btn ghost small', href: '#/cities' }, 'Cities')),
-      shown.length ? h('div', { class: 'homes' }, shown.map(homeCard)) : h('p', { class: 'muted' }, 'No homes match these filters.')
+      shown.length ? h('div', { class: 'homes' }, shown.map(homeCard)) : h('p', { class: 'muted' }, (function () {
+        var hiddenMatch = state.showRejectedCities ? 0 : homes.filter(function (x) { return hid(x) && (state.filter === 'All' || x.status === state.filter) &&
+          (state.fBuilder === 'All' || x.builder === state.fBuilder) && (state.fCity === 'All' || x.city === state.fCity) &&
+          (state.fTour === 'All' || (state.fTour === 'Toured') === toured(x)); }).length;
+        return hiddenMatch ? hiddenMatch + (hiddenMatch === 1 ? ' home matches' : ' homes match') + ' these filters but ' + (hiddenMatch === 1 ? 'is' : 'are') + ' in a rejected city. Tap Show homes in rejected cities to see ' + (hiddenMatch === 1 ? 'it.' : 'them.') : 'No homes match these filters.';
+      })())
     );
   }
 
