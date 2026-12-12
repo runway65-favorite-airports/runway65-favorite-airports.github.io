@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.4
+
+- Housing: the Builder and City dropdowns now list every builder and city, even when all of its homes are in rejected cities. Those entries read, for example, "Goodall Homes (0, hidden: rejected city)". Choosing one explains that the homes match but are in a rejected city, and points to the Show homes in rejected cities button. Counts and the status chips still cover only the homes you can see.
+
 ## 0.38.3
 
 - Clearer Housing filters. The status chip is now "Toured, undecided" (homes you visited and have not decided on), and the second row is labelled Visits with the chips Visited and Not visited yet. The two rows are also labelled Status: and Visits:, so Toured (2) and Visited (8) no longer look like the same thing. The help text under them was rewritten.
