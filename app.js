@@ -1,4 +1,4 @@
-/* Runway v0.38.6.
+/* Runway v0.38.7.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.6';
+  var APP_VERSION = '0.38.7';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -1187,7 +1187,7 @@
   }
 
   function fact(label, value) {
-    return value ? [h('dt', null, label), h('dd', null, value)] : null;
+    return value ? h('div', { class: 'kvp' }, h('dt', null, label), h('dd', null, value)) : null;
   }
   function homeFormLabel(x) { return x.id + ' ' + (x.builder + (x.model ? ': ' + x.model : '')).trim(); }
   function homeLinks(x) {
