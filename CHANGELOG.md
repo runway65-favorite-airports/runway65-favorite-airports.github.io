@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.6
+
+- Housing cards: the "Added <date>" tag is gone from the card summary, because next to a Rejected tag it read like the date of the rejection. The date is now an "Added" line in the opened card details.
+- Housing cards: a rejected home shows "Reason: ..." on the card. When the reason is "Other (explain in Notes)", the card shows the note you wrote with it (the "Other: ..." text in Notes) instead of the generic wording.
+
 ## 0.38.5
 
 - Builders compare table: the builder names (column headings) and the row labels stay in view while you scroll the table, which now scrolls inside its own frame.

@@ -1,4 +1,4 @@
-/* Runway v0.38.5.
+/* Runway v0.38.6.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.5';
+  var APP_VERSION = '0.38.6';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -692,6 +692,13 @@
   function homeBase() { return 'https://sheets.googleapis.com/v4/spreadsheets/' + enc(state.sheet.id); }
   function splitReasons(text) {
     return String(text || '').split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+  }
+  // Rejection reason for the card. "Other (explain in Notes)" is replaced by the note written with it, when there is one.
+  function reasonText(x) {
+    var r = String(x.reason || '').trim();
+    if (!r) return '';
+    var m = String(x.notes || '').match(/Other: ([^;]+)/);
+    return m ? splitReasons(r).map(function (p) { return p === OTHER_REASON ? m[1].trim() : p; }).join(', ') : r;
   }
   function setHomeStatus(x, status, reasons, syncTour, otherNote) {
     var head = state.data.listingHead, iS = head.indexOf('Status'), iId = head.indexOf('Home ID'), iR = head.indexOf('Rejected Reason');
@@ -1650,14 +1657,14 @@
       h('summary', null,
         h('div', { class: 'head' }, h('h3', null, homeName(x)), h('strong', null, money(x.price))),
         h('div', { class: 'muted small' }, [x.community, x.city].filter(Boolean).join(', ')),
-        h('div', { class: 'chips' }, tagFor(x.status), (function () { var rc = rejectedCity(x); return rc ? h('span', { class: 'tag warn', title: rc.reason || '' }, 'City rejected: ' + rc.name) : null; })(), x.added ? h('span', { class: 'tag' }, 'Added ' + x.added) : null, (function () { var b = builderFor(x); return b && b.vetting ? vetTag(b) : null; })(), (function () { var np = nextPlan(x.id); return np ? h('span', { class: 'tag warn' }, 'Tour planned ' + planWhen(np)) : null; })(), (function () { var m = reqSummary(x); return m ? h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' of ' + m.total + ' requirements met' + (m.no ? ', ' + m.no + ' not met' : '')) : null; })(), x.reason ? h('span', { class: 'tag' }, x.reason) : null, x.visit ? h('span', { class: 'tag' }, 'Toured ' + x.visit) : null)
+        h('div', { class: 'chips' }, tagFor(x.status), (function () { var rc = rejectedCity(x); return rc ? h('span', { class: 'tag warn', title: rc.reason || '' }, 'City rejected: ' + rc.name) : null; })(), (function () { var b = builderFor(x); return b && b.vetting ? vetTag(b) : null; })(), (function () { var np = nextPlan(x.id); return np ? h('span', { class: 'tag warn' }, 'Tour planned ' + planWhen(np)) : null; })(), (function () { var m = reqSummary(x); return m ? h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' of ' + m.total + ' requirements met' + (m.no ? ', ' + m.no + ' not met' : '')) : null; })(), (function () { var rt = reasonText(x); return rt ? h('span', { class: 'tag', title: rt }, (x.status === 'Rejected' ? 'Reason: ' : '') + rt) : null; })(), x.visit ? h('span', { class: 'tag' }, 'Toured ' + x.visit) : null)
       ),
       h('div', { class: 'body' },
         homeLinkRow(x),
         h('dl', { class: 'kv' },
           fact('Address', x.address), fact('List price', priceText), fact('Square feet', x.sqft ? String(x.sqft) : ''),
           fact('Enclosed WC', t['Enclosed WC']), fact('HOA monthly', col(t, /^HOA Monthly/i)), fact('Decision', t['Decision']),
-          fact('Contact', [x.contact, x.phone].filter(Boolean).join(', ')), fact('Home ID', x.id)),
+          fact('Contact', [x.contact, x.phone].filter(Boolean).join(', ')), fact('Added', x.added), fact('Home ID', x.id)),
         h('div', { class: 'two' },
           t['Pros'] ? h('div', null, h('h3', null, 'Pros'), h('p', null, t['Pros'])) : null,
           t['Cons'] ? h('div', null, h('h3', null, 'Cons'), h('p', null, t['Cons'])) : null,
