@@ -261,3 +261,8 @@ details.builder[open]>summary::after{top:12px;transform:rotate(-135deg)}
 .tn{display:grid;gap:6px}
 .tn-line{line-height:1.4}
 .reqlist h4{margin:10px 0 4px;font-size:15px}
+
+/* Compare tables: keep the column headings (builder or home names) in view while scrolling a long table. */
+.cmp-scroll{max-height:75vh;overflow:auto}
+.cmp-scroll .cmp thead th{position:sticky;top:0;z-index:3;box-shadow:0 1px 0 var(--line-2)}
+.cmp-scroll .cmp thead th:first-child{left:0;z-index:4}

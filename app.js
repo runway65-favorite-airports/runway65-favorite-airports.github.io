@@ -1,4 +1,4 @@
-/* Runway v0.38.4.
+/* Runway v0.38.5.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.4';
+  var APP_VERSION = '0.38.5';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -2036,7 +2036,7 @@
       line('Division', function (b) { return b.division; });
       line('Website', function (b) { return b.website && /^https:\/\//i.test(b.website) ? h('a', { href: b.website, target: '_blank', rel: 'noopener noreferrer' }, 'Open') : b.website; });
       line('Last checked', function (b) { return b.checked; });
-      cmp = h('section', { class: 'card scroll' }, h('table', { class: 'cmp' },
+      cmp = h('section', { class: 'card scroll cmp-scroll' }, h('table', { class: 'cmp' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), chosen.map(function (b) { return h('th', { scope: 'col' }, b.name); }))), h('tbody', null, rows)));
     }
     var cmpCard = h('section', { class: 'card stack' }, h('h2', null, 'Compare builders'),
@@ -2209,7 +2209,7 @@
       line('Price range of open homes', function (o) { var p = live(o).map(function (x) { return x.price; }).filter(function (v) { return v; }); return p.length ? money(Math.min.apply(null, p)) + ' to ' + money(Math.max.apply(null, p)) : ''; });
       line('Notes', function (o) { return o.c.notes; });
       line('Last checked', function (o) { return o.c.checked; });
-      cmp = h('section', { class: 'card scroll' }, h('table', { class: 'cmp' },
+      cmp = h('section', { class: 'card scroll cmp-scroll' }, h('table', { class: 'cmp' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, ''), chosen.map(function (o) { return h('th', { scope: 'col' }, o.c.name); }))), h('tbody', null, rows)));
     }
     var firstPicks = active.filter(function (o) { return o.open; }).slice(0, 3).map(function (o) { return o.c.name; });
@@ -2858,5 +2858,14 @@
   }
 
   window.addEventListener('hashchange', render);
+  // The sheet is read once per load, so a page left open can show old statuses. Say so when the tab comes back.
+  var staleShownAt = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || !state.data || !state.loadedAt) return;
+    var now = Date.now();
+    if (now - state.loadedAt.getTime() < 10 * 60000 || now - staleShownAt < 10 * 60000) return;
+    staleShownAt = now;
+    toast('This page was loaded at ' + state.loadedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '. Choose Refresh to see the latest sheet changes.');
+  });
   render();
 })();
