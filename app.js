@@ -1,4 +1,4 @@
-/* Runway v0.38.8.
+/* Runway v0.39.0.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.38.8';
+  var APP_VERSION = '0.39.0';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -1509,14 +1509,19 @@
     render();
     try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
   }
+  // A requirement whose Priority says "Preference" (and not "Must") is counted apart when it is not met.
+  function isPref(q) { var p = String(q.priority || ''); return /prefer/i.test(p) && !/must/i.test(p); }
+  function prefText(n) { return n + (n === 1 ? ' preference' : ' preferences') + ' not met'; }
   function reqSummary(x) {
     var P = state.planData; if (!P || !P.requirements.length) return null;
-    var yes = 0, no = 0, unk = 0, mustFail = false;
+    var yes = 0, no = 0, pref = 0, unk = 0, mustFail = false;
     P.requirements.forEach(function (q) {
       var r = reqStatus(x, q).result;
-      if (r === 'Yes') yes++; else if (r === 'No') { no++; if (/must/i.test(q.priority)) mustFail = true; } else unk++;
+      if (r === 'Yes') yes++;
+      else if (r === 'No') { if (isPref(q)) pref++; else { no++; if (/must/i.test(q.priority)) mustFail = true; } }
+      else unk++;
     });
-    return { yes: yes, no: no, unk: unk, total: P.requirements.length, mustFail: mustFail };
+    return { yes: yes, no: no, pref: pref, unk: unk, total: P.requirements.length, mustFail: mustFail };
   }
   // Every answer logged on a tour, grouped by room. Shows only fields that have a value.
   function reqForHeader(header) {
@@ -1591,13 +1596,13 @@
             st.note ? h('div', { class: 'muted small' }, st.note) : null),
           h('div', { class: 'chips', style: 'gap:6px' },
             q.priority ? h('span', { class: 'tag' + (/must/i.test(q.priority) ? ' active' : '') }, q.priority) : null,
-            h('span', { class: 'tag' + (st.result === 'No' || st.result === 'Conflict' ? ' warn' : st.result === 'Yes' ? ' active' : '') }, label), seg));
+            h('span', { class: 'tag' + ((st.result === 'No' && !isPref(q)) || st.result === 'Conflict' ? ' warn' : st.result === 'Yes' ? ' active' : '') }, label), seg));
       })));
     });
     var hint = canEditHome() && !state.data.checks.has
       ? h('p', { class: 'muted small' }, 'To save checks, add a tab named "Home Checks" to the home-search sheet with the headers: Home ID, Req ID, Requirement, Result, Note, Checked by, Checked on.') : null;
     return h('details', { class: 'reqlist', open: state.openReq[x.id] ? true : null, ontoggle: function (e) { state.openReq[x.id] = e.target.open; } },
-      h('summary', null, 'Requirements: ' + sm.yes + ' met, ' + sm.no + ' not met, ' + sm.unk + ' unknown of ' + sm.total),
+      h('summary', null, 'Requirements: ' + sm.yes + ' met, ' + sm.no + ' not met, ' + (sm.pref ? prefText(sm.pref) + ', ' : '') + sm.unk + ' unknown of ' + sm.total),
       h('div', { class: 'stack', style: 'margin-top:10px' }, hint, body));
   }
   function statusEditor(x) {
@@ -1659,7 +1664,7 @@
       h('summary', null,
         h('div', { class: 'head' }, h('h3', null, homeName(x)), h('strong', null, money(x.price))),
         h('div', { class: 'muted small' }, [x.community, x.city].filter(Boolean).join(', ')),
-        h('div', { class: 'chips' }, tagFor(x.status), (function () { var rc = rejectedCity(x); return rc ? h('span', { class: 'tag warn', title: rc.reason || '' }, 'City rejected: ' + rc.name) : null; })(), (function () { var b = builderFor(x); return b && b.vetting ? vetTag(b) : null; })(), (function () { var np = nextPlan(x.id); return np ? h('span', { class: 'tag warn' }, 'Tour planned ' + planWhen(np)) : null; })(), (function () { var m = reqSummary(x); return m ? h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' of ' + m.total + ' requirements met' + (m.no ? ', ' + m.no + ' not met' : '')) : null; })(), (function () { var rt = reasonText(x); return rt ? h('span', { class: 'tag', title: rt }, (x.status === 'Rejected' ? 'Reason: ' : '') + rt) : null; })(), x.visit ? h('span', { class: 'tag' }, 'Toured ' + x.visit) : null)
+        h('div', { class: 'chips' }, tagFor(x.status), (function () { var rc = rejectedCity(x); return rc ? h('span', { class: 'tag warn', title: rc.reason || '' }, 'City rejected: ' + rc.name) : null; })(), (function () { var b = builderFor(x); return b && b.vetting ? vetTag(b) : null; })(), (function () { var np = nextPlan(x.id); return np ? h('span', { class: 'tag warn' }, 'Tour planned ' + planWhen(np)) : null; })(), (function () { var m = reqSummary(x); return m ? h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' of ' + m.total + ' requirements met' + (m.no ? ', ' + m.no + ' not met' : '') + (m.pref ? ', ' + prefText(m.pref) : '')) : null; })(), (function () { var rt = reasonText(x); return rt ? h('span', { class: 'tag', title: rt }, (x.status === 'Rejected' ? 'Reason: ' : '') + rt) : null; })(), x.visit ? h('span', { class: 'tag' }, 'Toured ' + x.visit) : null)
       ),
       h('div', { class: 'body' },
         homeLinkRow(x),
@@ -2316,7 +2321,7 @@
       section('Requirements');
       line('Summary', picked.map(function (x) {
         var m = reqSummary(x);
-        return h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' met, ' + m.no + ' not met, ' + m.unk + ' unknown');
+        return h('span', { class: 'tag' + (m.mustFail ? ' warn' : '') }, m.yes + ' met, ' + m.no + ' not met, ' + (m.pref ? prefText(m.pref) + ', ' : '') + m.unk + ' unknown');
       }));
       var shown = 0;
       P.requirements.forEach(function (q) {
@@ -2324,7 +2329,7 @@
         var same = st.every(function (r) { return r.result === st[0].result; });
         if (state.compareDiff && same) return;
         shown++;
-        line(q.text, st.map(function (r) { return h('span', { class: 'tag' + (r.result === 'No' || r.result === 'Conflict' ? ' warn' : r.result === 'Yes' ? ' active' : '') }, r.result === 'Unknown' ? '?' : r.result); }));
+        line(q.text, st.map(function (r) { return h('span', { class: 'tag' + ((r.result === 'No' && !isPref(q)) || r.result === 'Conflict' ? ' warn' : r.result === 'Yes' ? ' active' : '') }, r.result === 'Unknown' ? '?' : r.result); }));
       });
       if (!shown) rows.push(h('tr', null, h('td', { colspan: String(picked.length + 1) }, 'The selected homes have the same answer on every requirement.')));
     }

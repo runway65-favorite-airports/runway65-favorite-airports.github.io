@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0
+
+- Requirements: a requirement whose Priority in the Requirements tab says "Preference" is now counted apart when it is not met. The home summary reads, for example, "12 of 38 requirements met, 3 not met, 2 preferences not met", and the Requirements list and Compare view show "N preferences not met" as a separate count. A failed preference is no longer shaded as a failure. A Priority that says "Must" still counts as a failed requirement and still flags the home. Priorities that are blank behave as before.
+
 ## 0.38.8
 
 - Requirements: when a hand check and a tour answer disagree and both are dated the same day, Runway now shows "Conflict" ("Requirement: check it") and counts it as unknown, instead of quietly letting the hand check win. The message says the two are dated the same day. Tap Yes or No to settle it. A hand check dated after the tour, or a tour after the hand check, still wins as before.
