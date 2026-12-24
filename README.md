@@ -1,6 +1,6 @@
 # Runway
 
-Version 0.39.0. Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal and Documents from two Google Sheets, plus a read-only Trips page for trip expenses. People with edit access can check off tasks and add tasks, decisions and journal entries. People with edit access can also change a home's status and pick the reasons for a rejection.
+Version 0.40.0. Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal and Documents from two Google Sheets, plus a read-only Trips page that filters one all-trips expense sheet by trip. People with edit access can check off tasks and add tasks, decisions and journal entries. People with edit access can also change a home's status and pick the reasons for a rejection.
 
 ## Before you upload
 
@@ -108,6 +108,7 @@ On the Cities tab, add three optional headers: `Status`, `Reason` and `Rejected 
 
 ## Trips (read-only trip expenses)
 
-Trips are listed in `config.js` under `TRIPS`: `id`, `name`, `spreadsheetId`, `startDate` and `endDate` (YYYY-MM-DD). To add a trip, add one entry and upload the new `config.js`.
-Each trip's sheet needs a `Summary` tab (columns Category, Total, Items, with a row labelled `Grand total`) and an `Expenses` tab (Date, Merchant, Category, Amount, Payment method, Paid by, Source, Notes). Both start at row 2 under a header row. Runway only reads them and never writes.
-The first time you open a trip, choose its sheet once with the Google file chooser. Runway keeps the narrow `drive.file` permission, so it can open only files you choose.
+`config.js` lists the trip sheets under `TRIPS`: `id`, `name`, `spreadsheetId`, `startDate` and `endDate` (YYYY-MM-DD). With one entry, the Trips page opens it directly. The entry "Travel expenses (all trips)" points at the Travel Expenses sheet.
+Runway reads the header row and matches columns by name, so column order does not matter. The `Expenses` tab needs Date, Merchant, Category and Amount, and may also have Payment method, Paid by, Source, Notes and Trip. The optional `Trips` tab has one row per trip: Trip, Start, End and Move-related (Yes or No). Add a row there for each new trip. A trip without a row still appears in the picker, but "Move-related only" leaves it out.
+The Trips page has a trip picker (All trips, then each trip), a "Move-related only" toggle, totals by category, and totals by year. Totals are computed from the expense rows. The `Summary` and `By year` tabs are not read. Rows with a blank Trip show as "(No trip named)". Runway only reads the sheet and never writes.
+The first time you open it on a device, choose the sheet once with the Google file chooser. Runway keeps the narrow `drive.file` permission, so it can open only files you choose.
