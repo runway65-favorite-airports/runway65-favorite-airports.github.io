@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.0
+
+- Trips: the page now reads one all-trips sheet ("Travel expenses (all trips)"). A trip picker (All trips, then each trip from the Trips tab) filters the totals, the totals by category and the expense list. A "Move-related only" toggle uses the Trips tab's Yes/No column. Totals by year are shown, computed from the rows. A new trip needs only a row on the Trips tab.
+- Trips: columns are matched by header name, not position, and a missing required column is named in the error message. The Summary and By year tabs are no longer read. Runway still never writes to the sheet.
+- Trips: a one-time "Choose trip sheet" is needed on each device for the new sheet. The old Nashville entry stays in config.js for now and can be deleted once the new one works.
+- Fix: ticking a task done (and un-ticking it) wrote nothing to the sheet in 0.39.0, because a later helper named `cell` replaced the one used for writing. Fixed by renaming the Trips helpers.
+
 ## 0.39.0
 
 - Requirements: a requirement whose Priority in the Requirements tab says "Preference" is now counted apart when it is not met. The home summary reads, for example, "12 of 38 requirements met, 3 not met, 2 preferences not met", and the Requirements list and Compare view show "N preferences not met" as a separate count. A failed preference is no longer shaded as a failure. A Priority that says "Must" still counts as a failed requirement and still flags the home. Priorities that are blank behave as before.

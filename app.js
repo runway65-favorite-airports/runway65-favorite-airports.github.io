@@ -1,4 +1,4 @@
-/* Runway v0.39.0.
+/* Runway v0.40.0.
    - Signs in with Google (token flow, token kept in memory only).
    - Opens the sheets the person picks (drive.file scope): the home-search sheet and the Runway planning sheet.
    - Shows Overview, Tasks, Decisions, Housing, a side-by-side Compare view, Requirements, Chronology, Journal, Documents and Trips (read-only trip expenses).
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '0.39.0';
+  var APP_VERSION = '0.40.0';
   var C = window.RUNWAY_CONFIG;
   var SCOPES = 'openid email profile https://www.googleapis.com/auth/drive.file';
   var DRAFT_KEY = 'runway.tourdrafts'; // half-finished tours, kept on this device only
@@ -26,7 +26,7 @@
     role: null, planRole: null, data: null, planData: null, planError: null,
     loadedAt: null, busy: false, error: null, saving: false, notice: null, drafts: loadDrafts(), openForms: {}, tourRoom: {}, routeArg: '',
     route: 'overview', openHomes: {}, openReq: {}, openTourNotes: {}, compareIds: null, compareDiff: false, filter: 'All', fBuilder: 'All', fCity: 'All', fTour: 'All', tourQuery: '', tourStatus: 'All', query: '', compareCities: [], showRejectedCities: false, sortHomes: 'az', beforeSearch: '', lastRoute: '', scrollTo: '', scrollBuilder: '', openBuilders: {}, fVet: 'All', compareBuilders: [], taskStream: 'All', showDone: false, needSignIn: true,
-    trips: {}, tripF: { cat: 'All', from: '', to: '', sort: 'date-desc', showEmpty: false }
+    trips: {}, tripF: { cat: 'All', from: '', to: '', sort: 'date-desc', trip: 'All', move: false }
   };
 
   var app = document.getElementById('app');
@@ -2409,7 +2409,7 @@
       ev.push({ date: p.date, tag: 'Planned', title: (late ? 'Planned tour, not yet logged: ' : 'Planned tour: ') + (names[p.id] || p.id), detail: [p.time ? 'At ' + clockText(p.time) : '', p.note].filter(Boolean).join('. ') });
     });
     tripList().forEach(function (t) {
-      var sd = tripDate(t.startDate); if (!sd) return;
+      var sd = tripDate(t.startDate); if (!sd || isAllTrips(t)) return;
       ev.push({ date: sd, tag: 'Trip', title: t.name, detail: tripRange(t) + '. Expenses are on the Trips page.' });
     });
     var target = new Date(C.TARGET_DATE + 'T00:00:00');
@@ -2536,10 +2536,16 @@
   }
 
   /* ---------- Trips: read-only trip expenses ---------- */
-  // Each trip is one entry in RUNWAY_CONFIG.TRIPS. Its Google Sheet has an Expenses tab (A:H) and a Summary tab (A:C).
-  // Runway only ever reads these sheets; there is no code here that writes to them.
+  // Each entry in RUNWAY_CONFIG.TRIPS is one Google Sheet. Runway reads its Expenses tab and, when there is one, its Trips tab.
+  // Columns are matched by header name, never by position. An Expenses tab with a Trip column is an all-trips sheet: the page
+  // then offers a trip picker and a "Move-related only" toggle (from the Trips tab's Move-related column). Totals, categories
+  // and years are worked out here from the expense rows. Runway only ever reads these sheets; nothing here writes to them.
   var TRIP_SORTS = [['date-desc', 'Date, newest first'], ['date-asc', 'Date, oldest first'], ['amount-desc', 'Amount, highest first'], ['amount-asc', 'Amount, lowest first'], ['merchant', 'Merchant, A to Z']];
-  function resetTripF() { state.tripF = { cat: 'All', from: '', to: '', sort: 'date-desc', showEmpty: false }; }
+  var NO_TRIP = '__none__';
+  var EXP_COLS = { date: ['date'], merchant: ['merchant'], category: ['category'], amount: ['amount'], method: ['payment method', 'payment', 'method'], paidBy: ['paid by'], source: ['source'], note: ['notes', 'note'], trip: ['trip'] };
+  var EXP_REQUIRED = [['date', 'Date'], ['merchant', 'Merchant'], ['category', 'Category'], ['amount', 'Amount']];
+  var TRIP_COLS = { name: ['trip', 'trip name'], start: ['start', 'start date'], end: ['end', 'end date'], move: ['move-related', 'move related', 'related to move', 'related to the move'] };
+  function resetTripF() { state.tripF = { cat: 'All', from: '', to: '', sort: 'date-desc', trip: 'All', move: false }; }
   function tripList() { return Array.isArray(C.TRIPS) ? C.TRIPS : []; }
   function tripById(id) { var l = tripList(); for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; }
   function tripState(t) {
@@ -2563,57 +2569,98 @@
     return n === null ? null : (neg ? -Math.abs(n) : n);
   }
   function cents(n) { return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n || 0); }
-  function cell(r, i) { return r && r[i] !== undefined && r[i] !== null ? r[i] : ''; }
-  function parseTripData(resp) {
-    var vr = (resp && resp.valueRanges) || [];
-    var sum = (vr[0] && vr[0].values) || [], exp = (vr[1] && vr[1].values) || [];
-    var cats = [], grand = null;
-    sum.forEach(function (r) {
-      var label = String(cell(r, 0)).trim(); if (!label) return;
-      var total = tripNum(cell(r, 1)), items = tripNum(cell(r, 2));
-      if (/^grand total$/i.test(label)) grand = { total: total, items: items };
-      else cats.push({ name: label, total: total || 0, items: items === null ? 0 : items });
+  function tripCell(r, i) { return r && r[i] !== undefined && r[i] !== null ? r[i] : ''; }
+  function tripKey(s) { return String(s === undefined || s === null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' '); }
+  function round2(n) { return Math.round(n * 100) / 100; }
+  // Maps each wanted column to its position in the header row (-1 when the sheet has no such header).
+  function headerMap(row, spec) {
+    var names = (row || []).map(function (c) { return String(c === undefined || c === null ? '' : c).trim().toLowerCase(); });
+    var map = {};
+    Object.keys(spec).forEach(function (k) {
+      map[k] = -1;
+      for (var j = 0; j < spec[k].length && map[k] < 0; j++) map[k] = names.indexOf(spec[k][j]);
     });
+    return map;
+  }
+  function sheetCol(r, i) { return i < 0 ? '' : tripCell(r, i); }
+  // A sheet that covers many trips, such as "Travel Expenses". It is flagged in config (allTrips: true) or spans more than a year.
+  function isAllTrips(t) {
+    if (t && t.allTrips === true) return true;
+    var s = tripDate(t && t.startDate), e = tripDate(t && t.endDate);
+    return !!(s && e && e - s > 400 * 86400000);
+  }
+  function parseTripData(resp, hasTripsTab) {
+    var vr = (resp && resp.valueRanges) || [];
+    var exp = (vr[0] && vr[0].values) || [], trp = hasTripsTab ? ((vr[1] && vr[1].values) || []) : [];
+    var hm = headerMap(exp[0], EXP_COLS);
+    var missing = EXP_REQUIRED.filter(function (p) { return hm[p[0]] < 0; }).map(function (p) { return p[1]; });
+    if (missing.length) { var me = new Error('Missing column: ' + missing.join(', ')); me.missing = missing; throw me; }
     var list = [];
-    exp.forEach(function (r, i) {
+    exp.slice(1).forEach(function (r, i) {
       var blank = !r || r.every(function (c) { return String(c === undefined || c === null ? '' : c).trim() === ''; });
       if (blank) return;
-      var amount = tripNum(cell(r, 3)), merchant = String(cell(r, 1)).trim();
+      var rawDate = sheetCol(r, hm.date), amount = tripNum(sheetCol(r, hm.amount)), merchant = String(sheetCol(r, hm.merchant)).trim();
       if (!merchant && amount === null) return;
-      var note = String(cell(r, 7)).trim();
-      list.push({ row: i + 2, date: tripDate(cell(r, 0)), dateText: typeof cell(r, 0) === 'number' ? '' : String(cell(r, 0)).trim(), merchant: merchant || '(no merchant)',
-        category: String(cell(r, 2)).trim() || 'Uncategorized', amount: amount === null ? 0 : amount, method: String(cell(r, 4)).trim(), paidBy: String(cell(r, 5)).trim(),
-        source: String(cell(r, 6)).trim(), note: note, pending: /^pending/i.test(note) });
+      var note = String(sheetCol(r, hm.note)).trim(), trip = String(sheetCol(r, hm.trip)).trim();
+      list.push({ row: i + 2, date: tripDate(rawDate), dateText: typeof rawDate === 'number' ? '' : String(rawDate).trim(), merchant: merchant || '(no merchant)',
+        category: String(sheetCol(r, hm.category)).trim() || 'Uncategorized', amount: amount === null ? 0 : amount, method: String(sheetCol(r, hm.method)).trim(), paidBy: String(sheetCol(r, hm.paidBy)).trim(),
+        source: String(sheetCol(r, hm.source)).trim(), note: note, pending: /^pending/i.test(note), trip: trip, tripKey: tripKey(trip) });
     });
-    cats.sort(function (a, b) { return b.total - a.total; });
-    var hasGrand = !!(grand && grand.total !== null);
-    var total = hasGrand ? grand.total : list.reduce(function (s, x) { return s + x.amount; }, 0);
-    var items = grand && grand.items !== null ? grand.items : list.length;
-    return { categories: cats, expenses: list, total: total, items: items, hasGrand: hasGrand };
+    // Trips tab: one row per trip. Move-related is Yes or No; anything else counts as not yet decided.
+    var tm = headerMap(trp[0], TRIP_COLS), trips = [], byKey = {};
+    if (hasTripsTab && tm.name >= 0) {
+      trp.slice(1).forEach(function (r) {
+        var name = String(sheetCol(r, tm.name)).trim(), k = tripKey(name); if (!name || byKey[k]) return;
+        var mv = String(sheetCol(r, tm.move)).trim();
+        byKey[k] = { name: name, key: k, start: tripDate(sheetCol(r, tm.start)), end: tripDate(sheetCol(r, tm.end)), move: /^(y|true|1)/i.test(mv) ? true : /^(n|false|0)/i.test(mv) ? false : null, listed: true };
+        trips.push(byKey[k]);
+      });
+    }
+    var hasTripCol = hm.trip >= 0, noTripCount = 0;
+    if (hasTripCol) {
+      list.forEach(function (x) {
+        if (!x.tripKey) { noTripCount++; return; }
+        if (!byKey[x.tripKey]) { byKey[x.tripKey] = { name: x.trip, key: x.tripKey, start: null, end: null, move: null, listed: false }; trips.push(byKey[x.tripKey]); }
+      });
+    }
+    return { expenses: list, trips: trips, tripByKey: byKey, hasTripCol: hasTripCol, hasMove: hasTripsTab && tm.move >= 0, noTripCount: noTripCount };
   }
   function tripExplain(e) {
     var m = String(e && e.message || '');
+    if (e && e.missing) return { title: 'The Expenses tab is missing a column', body: 'Row 1 of the Expenses tab needs a header named ' + e.missing.join(', ') + '. Runway finds columns by their header name.', action: 'retry' };
     if ((typeof navigator !== 'undefined' && navigator.onLine === false) || (e && e.name === 'TypeError') || /failed to fetch|network/i.test(m))
       return { title: 'You appear to be offline', body: 'Connect to the internet, then choose Retry.', action: 'retry' };
     if (e && e.status === 401) return { title: 'Your sign-in expired', body: 'Sign in again, then choose Retry.', action: 'signin' };
     if (e && (e.status === 403 || e.status === 404)) return { title: 'Runway cannot open the trip sheet', body: 'Runway can only open a file you choose. Choose it again. If that fails, ask the owner to share the sheet with this Google account.', action: 'pick' };
-    if (/Unable to parse range/i.test(m)) return { title: 'That sheet is missing a tab', body: 'The trip sheet needs a Summary tab and an Expenses tab.', action: 'retry' };
+    if (/Unable to parse range/i.test(m)) return { title: 'That sheet is missing a tab', body: 'The trip sheet needs an Expenses tab. An all-trips sheet also uses a Trips tab.', action: 'retry' };
     var x = explain(e || new Error('')); x.action = x.action === 'pick' ? 'pick' : x.action === 'signin' ? 'signin' : 'retry'; return x;
   }
+  function sheetTab(titles, want) {
+    for (var i = 0; i < titles.length; i++) if (String(titles[i]).trim().toLowerCase() === want) return titles[i];
+    return null;
+  }
+  function quoteTab(n) { return "'" + String(n).replace(/'/g, "''") + "'"; }
   function loadTrip(t) {
     var ts = tripState(t); if (!ts.file) return Promise.resolve();
     ts.started = true; ts.loading = true; ts.error = null; render();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { ts.error = tripExplain(new Error('offline')); ts.loading = false; render(); return Promise.resolve(); }
-    var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + enc(t.spreadsheetId) + '/values:batchGet?ranges=' + enc('Summary!A2:C') + '&ranges=' + enc('Expenses!A2:H') +
-      '&majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
-    return api(url).then(function (r) { ts.data = parseTripData(r); ts.loadedAt = new Date(); })
-      .catch(function (e) { ts.error = tripExplain(e); })
+    var base = 'https://sheets.googleapis.com/v4/spreadsheets/' + enc(t.spreadsheetId);
+    // Ask which tabs exist first, so a sheet without a Trips tab (like the old Nashville sheet) still loads.
+    return api(base + '?fields=' + enc('sheets.properties.title')).then(function (meta) {
+      var titles = ((meta && meta.sheets) || []).map(function (s) { return s.properties && s.properties.title; });
+      var ex = sheetTab(titles, 'expenses'), tr = sheetTab(titles, 'trips');
+      if (!ex) throw new Error('Unable to parse range: Expenses');
+      var ranges = [quoteTab(ex) + '!A1:Z']; if (tr) ranges.push(quoteTab(tr) + '!A1:Z');
+      var url = base + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + enc(r); }).join('&') +
+        '&majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING';
+      return api(url).then(function (r) { ts.data = parseTripData(r, !!tr); ts.loadedAt = new Date(); });
+    }).catch(function (e) { ts.error = tripExplain(e); })
       .then(function () { ts.loading = false; render(); });
   }
   function doPickTrip(t) {
     pickSheet('Choose the "' + t.name + '" expenses sheet').then(function (s) {
       if (!s) return;
-      if (s.id !== t.spreadsheetId) { toast('That is not the expenses sheet for this trip. Choose "' + t.name + '" again.', true); return; }
+      if (s.id !== t.spreadsheetId) { toast('That is not the expenses sheet for "' + t.name + '". Choose "' + t.name + '" again.', true); return; }
       var ts = tripState(t); ts.file = { id: s.id, name: s.name }; saveStore('runway.trip.' + t.id, ts.file); ts.data = null; ts.started = false;
       return loadTrip(t);
     }).catch(function (e) { toast(explain(e).title, true); });
@@ -2625,22 +2672,24 @@
     if (today <= e) return { label: 'In progress', kind: 'now' };
     return { label: 'Past', kind: 'past' };
   }
-  function tripRange(t) {
-    var s = tripDate(t.startDate), e = tripDate(t.endDate); if (!s || !e) return '';
+  function rangeText(s, e) {
+    if (!s || !e) return s ? fmtDate(s) : e ? fmtDate(e) : '';
     return s.getFullYear() === e.getFullYear() ? fmtDate(s).replace(/, \d{4}$/, '') + ' to ' + fmtDate(e) : fmtDate(s) + ' to ' + fmtDate(e);
   }
+  function tripRange(t) { return rangeText(tripDate(t.startDate), tripDate(t.endDate)); }
   function viewTripsList() {
     var head = pageHead('Trips', 'Spending for each trip, read from its Google Sheet. Runway only reads the sheet and never changes it.');
     var list = tripList().slice();
     if (!list.length) return h('div', { class: 'stack' }, head, h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No trips are set up yet.')));
-    var open = list.filter(function (t) { return tripPhase(t).kind !== 'past'; }).sort(function (a, b) { return String(a.startDate).localeCompare(String(b.startDate)); });
-    var past = list.filter(function (t) { return tripPhase(t).kind === 'past'; }).sort(function (a, b) { return String(b.startDate).localeCompare(String(a.startDate)); });
+    var open = list.filter(function (t) { return isAllTrips(t) || tripPhase(t).kind !== 'past'; }).sort(function (a, b) { return String(a.startDate).localeCompare(String(b.startDate)); });
+    var past = list.filter(function (t) { return !isAllTrips(t) && tripPhase(t).kind === 'past'; }).sort(function (a, b) { return String(b.startDate).localeCompare(String(a.startDate)); });
     return h('div', { class: 'stack' }, head, open.concat(past).map(function (t) {
-      var ts = tripState(t), ph = tripPhase(t);
+      var ts = tripState(t), all = isAllTrips(t), ph = all ? { label: '', kind: '' } : tripPhase(t);
       return h('section', { class: 'card stack', 'data-trip': t.id },
         h('div', { class: 'chips', style: 'align-items:center' }, h('h2', null, h('a', { href: '#/trips/' + enc(t.id) }, t.name)), ph.label ? h('span', { class: 'tag' + (ph.kind === 'now' ? ' active' : ph.kind === 'upcoming' ? ' warn' : '') }, ph.label) : null),
-        h('p', { class: 'muted' }, tripRange(t)),
-        ts.data ? h('p', null, h('strong', null, cents(ts.data.total)), ' across ' + ts.data.items + (ts.data.items === 1 ? ' item' : ' items')) : null,
+        h('p', { class: 'muted' }, all ? 'Every trip, with a picker for each one.' : tripRange(t)),
+        ts.data ? h('p', null, h('strong', null, cents(round2(ts.data.expenses.reduce(function (s, x) { return s + x.amount; }, 0)))), ' across ' + ts.data.expenses.length + (ts.data.expenses.length === 1 ? ' item' : ' items') +
+          (ts.data.hasTripCol ? ' and ' + ts.data.trips.length + (ts.data.trips.length === 1 ? ' trip' : ' trips') : '')) : null,
         h('a', { class: 'btn small', href: '#/trips/' + enc(t.id), style: 'align-self:flex-start' }, 'Open'));
     }));
   }
@@ -2668,8 +2717,22 @@
     });
     return rows;
   }
+  // The rows for the chosen trip and the Move-related toggle. Everything on the page below the pickers is worked out from these.
+  function tripScope(D) {
+    var f = state.tripF, moveOnly = !!(f.move && D.hasMove);
+    return D.expenses.filter(function (x) {
+      if (D.hasTripCol && f.trip !== 'All' && (f.trip === NO_TRIP ? x.tripKey !== '' : x.tripKey !== f.trip)) return false;
+      if (moveOnly) { var tr = D.tripByKey[x.tripKey]; if (!tr || tr.move !== true) return false; }
+      return true;
+    });
+  }
+  function tallyBy(rows, keyFn) {
+    var m = {}, order = [];
+    rows.forEach(function (x) { var k = keyFn(x); if (!m[k]) { m[k] = { name: k, total: 0, items: 0 }; order.push(k); } m[k].total += x.amount; m[k].items++; });
+    return order.map(function (k) { m[k].total = round2(m[k].total); return m[k]; });
+  }
   function expenseMeta(x) { return [x.paidBy ? 'Paid by ' + x.paidBy : '', x.method, x.source].filter(Boolean).join(' · '); }
-  function tripExpenses(D) {
+  function tripExpenses(D, showTrip) {
     var f = state.tripF;
     var cats = []; D.expenses.forEach(function (x) { if (cats.indexOf(x.category) < 0) cats.push(x.category); });
     var countBy = {}; D.expenses.forEach(function (x) { countBy[x.category] = (countBy[x.category] || 0) + 1; });
@@ -2696,14 +2759,16 @@
         return h('li', { class: 'trip-card' },
           h('div', { class: 'row1' }, h('span', null, x.merchant), h('span', { class: 'amt' + (x.amount < 0 ? ' refund' : '') }, cents(x.amount))),
           h('div', { class: 'chips' }, h('span', { class: 'muted small' }, x.date ? fmtDate(x.date) : (x.dateText || 'No date')), h('span', { class: 'tag' }, x.category),
+            showTrip && x.trip ? h('span', { class: 'tag' }, x.trip) : null,
             x.amount < 0 ? h('span', { class: 'tag active' }, 'Refund') : null, x.pending ? h('span', { class: 'tag warn' }, 'Pending') : null),
           expenseMeta(x) ? h('div', { class: 'muted small' }, expenseMeta(x)) : null,
           x.note ? h('div', { class: 'small' }, x.note) : null);
       })));
+      var heads = ['Date', 'Merchant', 'Category'].concat(showTrip ? ['Trip'] : [], ['Paid by', 'Payment', 'Notes']);
       box.appendChild(h('div', { class: 'trip-table-wrap' }, h('table', { class: 'trip-table' },
-        h('thead', null, h('tr', null, ['Date', 'Merchant', 'Category', 'Paid by', 'Payment', 'Notes'].map(function (c) { return h('th', { scope: 'col' }, c); }), h('th', { scope: 'col', class: 'num' }, 'Amount'))),
+        h('thead', null, h('tr', null, heads.map(function (c) { return h('th', { scope: 'col' }, c); }), h('th', { scope: 'col', class: 'num' }, 'Amount'))),
         h('tbody', null, rows.map(function (x) {
-          return h('tr', null, h('td', null, x.date ? fmtDate(x.date) : (x.dateText || '')), h('td', null, x.merchant), h('td', null, x.category), h('td', null, x.paidBy), h('td', null, x.method),
+          return h('tr', null, h('td', null, x.date ? fmtDate(x.date) : (x.dateText || '')), h('td', null, x.merchant), h('td', null, x.category), showTrip ? h('td', null, x.trip) : null, h('td', null, x.paidBy), h('td', null, x.method),
             h('td', null, x.pending ? h('span', { class: 'tag warn' }, 'Pending') : null, x.amount < 0 ? h('span', { class: 'tag active' }, 'Refund') : null, x.note),
             h('td', { class: 'num' }, cents(x.amount)));
         })))));
@@ -2714,16 +2779,27 @@
     paint();
     return sec;
   }
+  // A bar list (By category, By year). Bars show each row's share of the money spent, ignoring refunds.
+  function tripBars(title, rows, attr, ariaWhat) {
+    var pos = rows.reduce(function (s, c) { return s + Math.max(0, c.total); }, 0);
+    var els = rows.map(function (c) {
+      var pct = pos > 0 ? Math.round(Math.max(0, c.total) / pos * 100) : 0, bar = h('div', { class: 'sbar', role: 'img', 'aria-label': c.name + ' is ' + pct + ' percent of ' + ariaWhat }, h('i', null));
+      bar.firstChild.style.width = pct + '%';
+      var o = { class: 'trip-cat' }; o[attr] = c.name;
+      return h('div', o, h('span', { class: 'name' }, c.name, h('span', { class: 'muted small' }, ' · ' + c.items + (c.items === 1 ? ' item' : ' items') + (pos > 0 ? ' · ' + pct + '%' : ''))), h('span', { class: 'amt' }, cents(c.total)), bar);
+    });
+    return h('section', { class: 'card stack' }, h('h2', null, title), els.length ? els : h('p', { class: 'muted' }, 'Nothing spent yet.'));
+  }
   function viewTrip(id) {
-    var t = tripById(id), back = h('a', { class: 'small', href: '#/trips' }, 'All trips');
-    if (!t) return h('div', { class: 'stack' }, back, pageHead('Trip not found', 'There is no trip with that address.'), h('section', { class: 'card' }, h('a', { class: 'btn small', href: '#/trips' }, 'See all trips')));
-    var ts = tripState(t), ph = tripPhase(t), f = state.tripF;
+    var t = tripById(id), back = tripList().length > 1 ? h('a', { class: 'small', href: '#/trips' }, 'Trips') : null;
+    if (!t) return h('div', { class: 'stack' }, h('a', { class: 'small', href: '#/trips' }, 'Trips'), pageHead('Trip not found', 'There is no trip with that address.'), h('section', { class: 'card' }, h('a', { class: 'btn small', href: '#/trips' }, 'See all trips')));
+    var all = isAllTrips(t), ts = tripState(t), ph = all ? { label: '', kind: '' } : tripPhase(t), f = state.tripF;
     var actions = h('div', { class: 'chips' },
       ts.file ? h('button', { class: 'btn small', type: 'button', disabled: ts.loading ? true : null, onclick: function () { loadTrip(t); } }, ts.loading ? 'Loading' : 'Refresh') : null,
       ts.file && effectiveRole() !== 'viewer' ? h('a', { class: 'btn ghost small', href: 'https://docs.google.com/spreadsheets/d/' + enc(t.spreadsheetId) + '/edit', target: '_blank', rel: 'noopener noreferrer' }, 'Open sheet') : null);
-    var head = h('div', { class: 'stack' }, back, pageHead(t.name, tripRange(t) + (ph.label ? ' · ' + ph.label : '')), actions);
+    var head = h('div', { class: 'stack' }, back, pageHead(t.name, all ? 'Every trip, read from one Google Sheet. Runway only reads the sheet and never changes it.' : tripRange(t) + (ph.label ? ' · ' + ph.label : '')), actions);
     if (!ts.file) return h('div', { class: 'stack' }, head, h('section', { class: 'card stack' }, h('h2', null, 'Connect the trip sheet'),
-      h('p', { class: 'muted' }, 'The expenses for this trip live in their own Google Sheet. Choose it once and Runway remembers it on this device. Runway only reads it.'),
+      h('p', { class: 'muted' }, all ? 'The expenses for every trip live in one Google Sheet. Choose it once and Runway remembers it on this device. Runway only reads it.' : 'The expenses for this trip live in their own Google Sheet. Choose it once and Runway remembers it on this device. Runway only reads it.'),
       h('button', { class: 'btn', type: 'button', style: 'align-self:flex-start', onclick: function () { doPickTrip(t); } }, 'Choose trip sheet')));
     if (!ts.started && !ts.loading) { ts.started = true; setTimeout(function () { loadTrip(t); }, 0); }
     var err = ts.error ? h('div', { class: 'alert', role: 'alert' }, h('strong', null, ts.error.title), h('span', null, ts.error.body),
@@ -2733,24 +2809,57 @@
         h('button', { class: ts.error.action === 'retry' ? 'btn small' : 'btn ghost small', type: 'button', onclick: function () { loadTrip(t); } }, 'Retry'))) : null;
     var D = ts.data;
     if (!D) return h('div', { class: 'stack' }, head, err, ts.loading ? screenLoading() : null);
-    var totals = h('section', { class: 'card stack' }, h('p', { class: 'muted small' }, 'Trip total'), h('div', { class: 'trip-total', 'data-trip-total': '1' }, cents(D.total)),
-      h('p', null, D.items + (D.items === 1 ? ' item' : ' items')),
-      D.hasGrand ? null : h('p', { class: 'muted small' }, 'The Summary tab has no Grand total row, so this is the sum of the expense list.'),
-      ts.loadedAt ? h('p', { class: 'muted small' }, 'Loaded ' + ts.loadedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : null);
-    if (!D.expenses.length) return h('div', { class: 'stack' }, head, err, totals, h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No expenses yet. Add them in the trip sheet, then choose Refresh.')));
-    var pos = D.categories.reduce(function (s, c) { return s + Math.max(0, c.total); }, 0);
-    var shown = D.categories.filter(function (c) { return c.total !== 0; }), empty = D.categories.filter(function (c) { return c.total === 0; });
-    var rows = (f.showEmpty ? shown.concat(empty) : shown).map(function (c) {
-      var pct = pos > 0 ? Math.round(Math.max(0, c.total) / pos * 100) : 0, bar = h('div', { class: 'sbar', role: 'img', 'aria-label': c.name + ' is ' + pct + ' percent of spending' }, h('i', null));
-      bar.firstChild.style.width = pct + '%';
-      return h('div', { class: 'trip-cat', 'data-cat-row': c.name }, h('span', { class: 'name' }, c.name, h('span', { class: 'muted small' }, ' · ' + c.items + (c.items === 1 ? ' item' : ' items') + (pos > 0 ? ' · ' + pct + '%' : ''))), h('span', { class: 'amt' }, cents(c.total)), bar);
-    });
-    var cats = h('section', { class: 'card stack' }, h('h2', null, 'By category'), rows.length ? rows : h('p', { class: 'muted' }, 'Nothing spent yet.'),
-      empty.length ? h('button', { class: 'btn ghost small', type: 'button', style: 'align-self:flex-start', 'aria-pressed': String(f.showEmpty), onclick: function () { f.showEmpty = !f.showEmpty; render(); } },
-        f.showEmpty ? 'Hide ' + empty.length + ' empty ' + (empty.length === 1 ? 'category' : 'categories') : 'Show ' + empty.length + ' empty ' + (empty.length === 1 ? 'category' : 'categories')) : null);
-    return h('div', { class: 'stack' }, head, err, totals, cats, tripExpenses(D));
+    if (!D.expenses.length) return h('div', { class: 'stack' }, head, err, h('section', { class: 'card stack' }, h('p', { class: 'muted small' }, 'Trip total'), h('div', { class: 'trip-total', 'data-trip-total': '1' }, cents(0)), h('p', null, '0 items')),
+      h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No expenses yet. Add them in the trip sheet, then choose Refresh.')));
+    if (!D.hasMove) f.move = false;
+    if (!D.hasTripCol) f.trip = 'All';
+    var scopeBox = h('div', { class: 'stack' }), controls = null, picker = null;
+    function moveOnly() { return !!(f.move && D.hasMove); }
+    function fillPicker() {
+      var opts = [h('option', { value: 'All' }, 'All trips')], values = ['All'];
+      D.trips.forEach(function (tr) { if (moveOnly() && tr.move !== true) return; opts.push(h('option', { value: tr.key }, tr.name)); values.push(tr.key); });
+      if (D.noTripCount && !moveOnly()) { opts.push(h('option', { value: NO_TRIP }, '(No trip named)')); values.push(NO_TRIP); }
+      if (values.indexOf(f.trip) < 0) f.trip = 'All';
+      picker.replaceChildren();
+      opts.forEach(function (o) { picker.appendChild(o); });
+      picker.value = f.trip;
+    }
+    function paintScope() {
+      var rows = tripScope(D), total = round2(rows.reduce(function (s, x) { return s + x.amount; }, 0));
+      var sel = !D.hasTripCol || f.trip === 'All' ? null : f.trip === NO_TRIP ? { name: '(No trip named)', start: null, end: null, move: null } : D.tripByKey[f.trip];
+      var label = !D.hasTripCol ? 'Trip total' : sel ? sel.name : moveOnly() ? 'All move-related trips' : 'All trips';
+      var dates = sel && (sel.start || sel.end) ? rangeText(sel.start, sel.end) : '';
+      var skipped = moveOnly() ? D.expenses.filter(function (x) { var tr = D.tripByKey[x.tripKey]; return !tr || tr.move === null; }).length : 0;
+      scopeBox.replaceChildren();
+      scopeBox.appendChild(h('section', { class: 'card stack' }, h('p', { class: 'muted small' }, label), h('div', { class: 'trip-total', 'data-trip-total': '1' }, cents(total)),
+        h('p', null, rows.length + (rows.length === 1 ? ' item' : ' items')),
+        dates || (sel && D.hasMove && sel.move !== null) ? h('div', { class: 'chips' }, dates ? h('span', { class: 'muted small' }, dates) : null,
+          sel && D.hasMove && sel.move !== null ? h('span', { class: 'tag' + (sel.move ? ' active' : '') }, sel.move ? 'Move-related' : 'Not move-related') : null) : null,
+        skipped ? h('p', { class: 'muted small' }, skipped + (skipped === 1 ? ' expense is' : ' expenses are') + ' on a trip with no Yes or No in the Trips tab, so ' + (skipped === 1 ? 'it is' : 'they are') + ' left out here.') : null,
+        ts.loadedAt ? h('p', { class: 'muted small' }, 'Loaded ' + ts.loadedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) : null));
+      if (!rows.length) { scopeBox.appendChild(h('section', { class: 'card' }, h('p', { class: 'muted' }, 'No expenses for this choice.'))); return; }
+      if (D.hasTripCol) {
+        var yrs = tallyBy(rows, function (x) { return x.date ? String(x.date.getFullYear()) : 'No date'; }).sort(function (a, b) { return a.name === 'No date' ? 1 : b.name === 'No date' ? -1 : a.name.localeCompare(b.name); });
+        var yb = tripBars('By year', yrs, 'data-year-row', 'the spending'); yb.setAttribute('data-by-year', '1'); scopeBox.appendChild(yb);
+      }
+      var cats = tallyBy(rows, function (x) { return x.category; }).sort(function (a, b) { return b.total - a.total; });
+      if (f.cat !== 'All' && !cats.some(function (c) { return c.name === f.cat; })) f.cat = 'All';
+      scopeBox.appendChild(tripBars('By category', cats, 'data-cat-row', 'spending'));
+      scopeBox.appendChild(tripExpenses({ expenses: rows }, D.hasTripCol && f.trip === 'All'));
+    }
+    if (D.hasTripCol) {
+      picker = h('select', { id: 'trip-pick' });
+      picker.addEventListener('change', function () { f.trip = picker.value; paintScope(); });
+      var moveBtn = D.hasMove ? h('button', { class: 'chip', type: 'button', id: 'trip-move', 'aria-pressed': String(moveOnly()), onclick: function () {
+        f.move = !f.move; moveBtn.setAttribute('aria-pressed', String(moveOnly())); fillPicker(); paintScope();
+      } }, 'Move-related only') : null;
+      controls = h('section', { class: 'card stack' }, h('div', { class: 'trip-filters' }, h('label', null, 'Trip', picker), moveBtn));
+      fillPicker();
+    }
+    paintScope();
+    return h('div', { class: 'stack' }, head, err, controls, scopeBox);
   }
-  function viewTrips() { return state.routeArg ? viewTrip(state.routeArg) : viewTripsList(); }
+  function viewTrips() { return state.routeArg ? viewTrip(state.routeArg) : tripList().length === 1 ? viewTrip(tripList()[0].id) : viewTripsList(); }
 
   /* ---------- shell ---------- */
   var ROUTES = {
